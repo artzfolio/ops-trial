@@ -17775,7 +17775,7 @@ html.d4x-on #stock-tab .r21c-findrow > #bin-lookup-input { min-width: 0; width: 
     var LVL = { green: 'OK', amber: 'Late', red: 'Stopped', off: 'Off' };
     function ageWords(a) {
         var g = String((a && a.age) || '');
-        if (a && a.level === 'off') return 'switched off';
+        if (a && a.level === 'off') return g === 'not started' || g === 'not in use' ? g : 'switched off';
         if (g === 'never') return 'never ran';
         if (!g) return '';
         return g + ' ago';
@@ -21701,10 +21701,14 @@ html:not(.s45-ord-open) .s45-open, html.s45-ord-open .s45-shut { display: none; 
       else cell += c;
     }
     if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
-    return rows.filter(function (r) { return r.some(function (v) { return v.trim() !== ""; }); });
+    var kept = rows.filter(function (r) { return r.some(function (v) { return v.trim() !== ""; }); });
+    kept.openQuote = q;
+    return kept;
   }
   function toProducts(rows) {
     if (!rows.length) return { error: "The file is empty." };
+    if (rows.openQuote) return { error: "A quote mark is opened and never closed. Nothing was added." };
+    if (rows.some(function (r) { return r.join("").indexOf("\uFFFD") >= 0; })) return { error: "Some letters cannot be read. Save the file as CSV UTF-8. Nothing was added." };
     var head = rows[0].map(function (h) { return h.trim().toLowerCase(); });
     var miss = ["sku", "name", "type"].filter(function (k) { return head.indexOf(k) < 0; });
     if (miss.length) return { error: "The first row must hold the column names. Missing: " + miss.join(", ") };
@@ -21790,6 +21794,57 @@ html:not(.s45-ord-open) .s45-open, html.s45-ord-open .s45-shut { display: none; 
   setInterval(function () { var m = manager(); btn.style.display = m ? "block" : "none"; if (!m) close(); }, 1500);
   window.clientAddProducts = open;
   window.clientProductsTest = { parseCsv: parseCsv, toProducts: toProducts, addAll: addAll };
+})();
+</script>
+<script>
+(function () {
+  "use strict";
+  var box = null, busy = false;
+  function admin() { try { var r = String(state.session.role || "").toUpperCase(); return r === "OWNER" || r === "ADMIN"; } catch (e) { return false; } }
+  function el(tag, props) {
+    var n = document.createElement(tag), k;
+    for (k in props || {}) { if (k === "text") n.textContent = props[k]; else n.setAttribute(k, props[k]); }
+    return n;
+  }
+  function close() { if (box) { box.remove(); box = null; } }
+  function send(on, pin, say) {
+    if (busy) return Promise.resolve();
+    if (!/^[0-9]{6}$/.test(pin)) { say("Type your own 6-digit PIN."); return Promise.resolve(); }
+    busy = true; say("Saving...");
+    return Promise.resolve(window.db.rpc("oms_return_scan_switch_s", { p_code: state.session.employee_code, p_pin: pin, p_on: on })).then(function (r) {
+      busy = false;
+      var d = (r && r.data) || {};
+      if (!r || r.error || d.ok !== true) { say(d.message || "Not saved. Try again."); return; }
+      say(d.message + " Close this and open the menu again.");
+      try { window.d4xApi.rtProbe(true, false); } catch (e) { }
+    }, function () { busy = false; say("No connection. Not known to be saved."); });
+  }
+  function open() {
+    if (!admin() || !window.db) return;
+    close();
+    var pin = el("input", { type: "text", "class": "settings-input pin-mask", inputmode: "numeric", maxlength: "6", autocomplete: "off", style: "width:140px;margin:2px 0 8px" });
+    var out = el("div", { style: "margin:8px 0", role: "status" });
+    function say(t) { out.textContent = t; }
+    function button(text, fn) { var b = el("button", { type: "button", "class": "settings-btn", text: text, style: "width:100%;margin-top:8px" }); b.onclick = fn; return b; }
+    function go(on) { var p = pin.value.trim(); if (!busy) pin.value = ""; return send(on, p, say); }
+    box = el("div", { style: "position:fixed;inset:0;z-index:2147483000;background:#fff;color:#111;overflow:auto;padding:16px" });
+    [el("h2", { text: "Returns scan: on or off" }), el("p", { text: "When it is on, Owner, Admin and Supervisor can scan pieces that came back." }),
+      el("label", { text: "Your own 6-digit PIN", style: "display:block" }), pin,
+      button("Switch the returns scan on", function () { go(true); }), button("Switch the returns scan off", function () { go(false); }), out,
+      button("Close", close)].forEach(function (c) { box.appendChild(c); });
+    document.body.appendChild(box);
+  }
+  setInterval(function () {
+    var body = document.getElementById("nv-body"), have = document.getElementById("client-returns-switch"), more = false;
+    try { more = NV.open && NV.grp === "more"; } catch (e) { }
+    if (!admin()) { close(); if (have) have.remove(); return; }
+    if (!more) { if (have) have.remove(); return; }
+    if (!body || have) return;
+    var b = el("button", { type: "button", id: "client-returns-switch", "class": "settings-btn", text: "Returns scan: switch on or off" });
+    b.onclick = open;
+    body.appendChild(b);
+  }, 1000);
+  window.clientReturnsTest = { open: open, send: send, admin: admin };
 })();
 </script>
 </body>
