@@ -22195,7 +22195,7 @@ html:not(.s45-ord-open) .s45-open, html.s45-ord-open .s45-shut { display: none; 
     b.appendChild(out);
     b.appendChild(el("p", "Step 2. Set up a staff phone. Two ways: (a) the staff member opens this web address on their phone and follows the screen; or (b) press the button below to show a square code (QR) that their phone scans.", "margin:14px 0 12px;"));
     b.appendChild(btn("Show a QR for a staff phone", false, function () {
-      if (typeof window.af44Open === "function") { s.root.remove(); window.af44Open(); } else say("This screen is not available here. Use way (a).");
+      if (typeof window.afs10Qr === "function") { s.root.remove(); window.afs10Qr(); } else say("This screen is not available here. Use way (a).");
     }));
     b.appendChild(el("p", "Step 3. On the phone, open the browser menu and choose Add to Home Screen. The app then opens full screen like any other app.", "margin:14px 0 12px;"));
     b.appendChild(btn("Close", false, function () { s.root.remove(); }));
@@ -22375,9 +22375,9 @@ html:not(.s45-ord-open) .s45-open, html.s45-ord-open .s45-shut { display: none; 
     "#afs8-sheet th{background:#0A1628;color:#fff}#afs8-sheet .r{text-align:right}#afs8-sheet .c{text-align:center}" +
     "#afs8-sheet .qrc svg{display:block;width:28mm;height:28mm}#afs8-sheet .big{font-size:18px;font-weight:700;text-align:center}" +
     "#afs8-sheet .pg{padding-bottom:12px;margin-bottom:12px;border-bottom:2px dashed #99a}#afs8-sheet .warn{color:#8a1c1c;font-weight:700}" +
-    "#afs8-sheet .lab{border:2px solid #111;padding:8px;box-sizing:border-box;width:100mm;min-height:148mm;margin:0 auto 12px}" +
+    "#afs8-sheet .lab{border:2px solid #111;padding:8px;box-sizing:border-box;width:100%;max-width:100mm;min-height:148mm;margin:0 auto 12px;overflow:hidden}" +
     "@media print{body>*:not(#afs8-sheet){display:none!important}#afs8-sheet{position:static!important;overflow:visible!important}#afs8-sheet .bar{display:none!important}" +
-    "#afs8-sheet .pg{page-break-after:always;border-bottom:0}#afs8-sheet .lab{page-break-after:always;border:1px solid #000;margin:0}#afs8-sheet td,#afs8-sheet th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}";
+    "#afs8-sheet .pg{page-break-after:always;border-bottom:0}#afs8-sheet .lab{page-break-after:always;border:1px solid #000;margin:0;width:100mm;max-width:none}#afs8-sheet td,#afs8-sheet th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}";
   function present(title, html, pageCss) {
     var old = D.getElementById("afs8-sheet"); if (old) old.remove();
     var st = D.getElementById("afs8-css");
@@ -22595,6 +22595,149 @@ html:not(.s45-ord-open) .s45-open, html.s45-ord-open .s45-shut { display: none; 
   window.lbOpen = toSheet;
   window.lbFromMenu = function () { try { NV.after = toSheet; nvClose(); } catch (e) { toSheet(); } };
   window.lbOpenCurrent = toSheet;
+})();
+</script>
+<script>
+window.AFS10_ABSENT=["cc_home_v1", "cc_thread_v1", "oms_bootstrap_first_admin", "oms_cost_read_page", "oms_stock_value_read", "rm50_count_fix", "rm50_home", "rm50_item", "rm50_item_save", "rm50_setting_set", "rm50_stock_in", "rm50_stock_out", "rm50_void", "rm_import_error_file", "rm_import_error_files", "rm_import_error_save", "rm_import_undo", "rm_lookups", "shop45q_book_s", "shop45q_state"];window.AFS10_LINEFNS=["oms_cancel_pick_line"];window.AFS10_SITE="https://trial.artzfolio.com/";
+// v10: (a) no call to server functions this company database does not have or does not allow the phone to run (customer chat, raw materials,
+// first-admin, shopify booking...). The list is made at build time from the install package. (b) held-stock check no longer reads the
+// database address with the public key (that gave a 401). (c) "Is it running?": parts that never ran on a new workspace show as not started.
+(function () {
+  "use strict";
+  var ABSENT = window.AFS10_ABSENT || [], LINEFNS = window.AFS10_LINEFNS || [], block = {}, i;
+  for (i = 0; i < ABSENT.length; i++) block[ABSENT[i]] = 1;
+  function refused() {
+    var res = { data: null, error: { code: "NOT_IN_PRODUCT", message: "This is not part of this product." } };
+    var p = Promise.resolve(res), o = { then: p.then.bind(p), catch: p.catch.bind(p), finally: p.finally.bind(p) };
+    ["abortSignal", "select", "single", "maybeSingle", "range", "limit", "order", "eq", "throwOnError"].forEach(function (k) { o[k] = function () { return o; }; });
+    return o;
+  }
+  var CRON = { "Orders feed": 1, "Forecast": 1, "Product fill": 1, "Background jobs": 1, "Sales record": 1 };
+  function fixHealth(r) {
+    try {
+      var d = r && r.data; if (typeof d === "string") d = JSON.parse(d);
+      if (!d || !Array.isArray(d.areas) || d.overall === "green") return r;
+      var off = 0;
+      var areas = d.areas.map(function (a) {
+        if (a.level !== "green" && a.level !== "off" && (CRON[a.area] || a.age === "never" || !a.age)) { off++; var c = {}; for (var k in a) c[k] = a[k]; c.level = "off"; c.age = "not started"; c.needing_a_look = 0; return c; }
+        return a;
+      });
+      if (!off) return r;
+      var bad = areas.filter(function (a) { return a.level === "red" || a.level === "amber"; }).length, n = {};
+      for (var k in d) n[k] = d[k];
+      n.areas = areas;
+      if (!bad) { n.overall = "green"; n.summary = "All running parts are fine. Some parts have not started yet."; }
+      var o = {}; for (var j in r) o[j] = r[j]; o.data = n; return o;
+    } catch (e) { return r; }
+  }
+  if (window.db && window.db.rpc) {
+    var prev = window.db.rpc.bind(window.db);
+    window.db.rpc = function (n, a, b) {
+      if (block[n] === 1) return refused();
+      var p = prev(n, a, b);
+      return n === "oms_health_v1" ? Promise.resolve(p).then(fixHealth) : p;
+    };
+  }
+  window.probeM5 = function () { try { _hs.lineFns = LINEFNS.slice(); _hs.m5 = LINEFNS.length > 0; return Promise.resolve(_hs.m5); } catch (e) { return Promise.resolve(null); } };
+  window.afs10Fix = { fixHealth: fixHealth };
+})();
+</script>
+<script>
+// v10: the owner makes the pairing QR and link for a STAFF phone, inside the app (what the Admin "Pair" button does, without the PC).
+// Needs the owner e-mail link (pasted, never opened here), used once, held in memory for one call, then signed out. Uses the page's own
+// device-pair call and link format (#afpair=<code>). Nothing is stored.
+(function () {
+  "use strict";
+  var D = document, SITE = window.AFS10_SITE || "";
+  var NOSIG = "No internet, or the server did not answer. Check Wi-Fi or mobile data, then try again.";
+  function el(tag, text, css) { var e = D.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; return e; }
+  var BTN = "display:block;width:100%;min-height:48px;margin:0 0 10px;padding:10px;font-size:16px;font-weight:700;border-radius:10px;border:2px solid #1B4F8A;";
+  function btn(b, text, main, fn) { var x = el("button", text, BTN + (main ? "background:#1B4F8A;color:#fff;" : "background:#fff;color:#1B4F8A;")); x.type = "button"; x.onclick = fn; b.appendChild(x); return x; }
+  function field(b, label, id, ph) {
+    var l = el("label", label, "display:block;font-weight:700;margin-bottom:4px;"); l.htmlFor = id; b.appendChild(l);
+    var i = el("input", "", "display:block;width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #667;border-radius:8px;margin-bottom:12px;background:#fff;color:#111;");
+    i.id = id; i.type = "text"; i.autocomplete = "off"; i.setAttribute("spellcheck", "false"); i.setAttribute("autocapitalize", "off"); if (ph) i.placeholder = ph; b.appendChild(i); return i;
+  }
+  function baseUrl() {
+    if (SITE) return SITE;
+    try { return location.origin + location.pathname.replace(/[^\/]*$/, ""); } catch (e) { return ""; }
+  }
+  function open() {
+    var old = D.getElementById("afs10-qr"); if (old) old.remove();
+    var root = el("div", "", "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147482900;overflow:auto;background:#eef2f7;color:#111;font:16px/1.45 Arial,sans-serif;"); root.id = "afs10-qr";
+    var b = el("div", "", "max-width:420px;margin:0 auto;padding:20px 16px 40px;box-sizing:border-box;"); root.appendChild(b);
+    b.appendChild(el("h1", "QR for a staff phone", "font-size:21px;margin:0 0 10px;color:#1B4F8A;"));
+    b.appendChild(el("p", "1. On the staff phone: open this web address, press \"I am staff: use the office QR instead\" and read out the number it shows (it starts with dev-).", "margin:0 0 10px;"));
+    var hint = field(b, "Number shown on the staff phone", "afs10-hint", "dev-xxxxxxxx");
+    b.appendChild(el("p", "2. Your owner e-mail: we send a sign-in link. Do not open it here. Press and hold the link, choose Copy link, and paste it below.", "margin:0 0 10px;"));
+    var mail = field(b, "Owner e-mail", "afs10-mail", "name@example.com");
+    var msg = el("p", "", "min-height:22px;margin:0 0 10px;font-weight:700;color:#8a1c1c;white-space:pre-wrap;"); msg.id = "afs10-msg"; msg.setAttribute("role", "status");
+    var link = null;
+    var busy = false, timer = null, token = null;
+    function say(t, calm) { msg.style.color = calm ? "#1B4F8A" : "#8a1c1c"; msg.textContent = t; }
+    function okHint() { return /^dev-[a-z0-9]{4,32}$/.test(hint.value.trim().toLowerCase()); }
+    function okMail() { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail.value.trim()); }
+    btn(b, "Send me the e-mail", false, function () {
+      if (busy) return;
+      if (!okMail()) return say("Type the owner e-mail first, for example name@example.com.");
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return say(NOSIG);
+      busy = true; say("Sending...", true);
+      window.afOwnerSend(mail.value.trim()).then(function (r) {
+        busy = false;
+        if (r.ok) say("E-mail sent. Copy its link (do not open it) and paste it in the last box.", true);
+        else if (r.status === 429) say("Please wait one minute before asking again.");
+        else say("The e-mail was not sent (number " + r.status + "). Check the owner e-mail.");
+      }, function () { busy = false; say(NOSIG); });
+    });
+    b.appendChild(msg);
+    link = field(b, "Link from the e-mail (paste)", "afs10-link", "");
+    var show = el("div"); b.appendChild(show);
+    btn(b, "Make the QR", true, function () {
+      if (busy) return;
+      var h = hint.value.trim().toLowerCase();
+      if (!okHint()) return say("Type the number shown on the staff phone. It starts with dev-.");
+      if (!okMail()) return say("Type the owner e-mail first.");
+      if (!link.value.trim()) return say("Paste the whole link from the e-mail first.");
+      busy = true; say("Making the QR...", true);
+      var tok = null;
+      window.afOwnerVerify(mail.value.trim(), link.value.trim()).then(function (r) {
+        link.value = "";
+        if (!r || !r.ok || !r.json || !r.json.access_token) throw { plain: "That link did not work. It may be old or already used. Send a new e-mail." };
+        tok = r.json.access_token;
+        return window.afDevPost("/functions/v1/device-pair", { action: "start", device_hint: h, register: true }, tok);
+      }).then(function (r) {
+        if (tok) window.afDevPost("/auth/v1/logout?scope=local", {}, tok, 8000).catch(function () { });
+        tok = null; busy = false;
+        if (r.status === 401 || r.status === 403) return say("This e-mail is not allowed to set up phones. Use the owner e-mail. Send a new e-mail first.");
+        if (!r.ok || !r.json || !r.json.pair_code) return say((r.json && (r.json.message || r.json.msg)) || "The server refused. Send a new e-mail and try again.");
+        var url = baseUrl() + "#afpair=" + r.json.pair_code;
+        show.textContent = "";
+        var card = el("div", "", "border:2px solid #1B4F8A;border-radius:10px;padding:12px;margin:0 0 12px;text-align:center;background:#fff;"); card.id = "afs10-card";
+        card.appendChild(el("div", "Code for " + h, "font-size:17px;font-weight:700;"));
+        card.appendChild(el("div", "On that phone press \"Scan the office QR\" and point the camera here. Show it to that phone only.", "margin:4px 0;"));
+        var pic = el("div", "", "display:inline-block;background:#fff;max-width:100%;"); pic.id = "afs10-pic";
+        try { pic.innerHTML = qrSvg(url, 5); var sv = pic.querySelector("svg"); if (sv) { sv.style.maxWidth = "100%"; sv.style.height = "auto"; } } catch (e) { pic.textContent = "The QR could not be drawn. Use the link."; }
+        card.appendChild(pic);
+        var left = el("div", "", "font-weight:700;margin:6px 0;"); card.appendChild(left);
+        var inp = el("input", "", "width:100%;box-sizing:border-box;padding:10px;font-size:14px;border:1px solid #667;border-radius:8px;"); inp.id = "afs10-url"; inp.readOnly = true; inp.value = url; inp.onclick = function () { inp.select(); };
+        card.appendChild(inp);
+        var cp = el("button", "Copy link", BTN + "background:#fff;color:#1B4F8A;margin-top:8px;"); cp.type = "button";
+        cp.onclick = function () { inp.select(); try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url); else D.execCommand("copy"); } catch (e) { } say("Link copied. It works once, for this phone only, for 10 minutes.", true); };
+        card.appendChild(cp);
+        show.appendChild(card);
+        var until = Date.now() + 600000; if (timer) clearInterval(timer);
+        function tick() { var s = Math.max(0, Math.round((until - Date.now()) / 1000)); left.textContent = s > 0 ? "Works for " + Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2) + " more" : "Expired. Make a new one."; if (!s) { clearInterval(timer); pic.textContent = ""; inp.value = ""; } }
+        tick(); timer = setInterval(tick, 1000);
+        say("");
+      }).catch(function (e) {
+        if (tok) window.afDevPost("/auth/v1/logout?scope=local", {}, tok, 8000).catch(function () { });
+        busy = false; say(e && e.plain ? e.plain : NOSIG);
+      });
+    });
+    btn(b, "Close", false, function () { if (timer) clearInterval(timer); root.remove(); });
+    D.body.appendChild(root);
+  }
+  window.afs10Qr = open;
 })();
 </script>
 </body>

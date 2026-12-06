@@ -1,5 +1,5 @@
  
-const CACHE_NAME = 'client01-oms-shell-v154-c5-c6-c7-c8-c9';
+const CACHE_NAME = 'client01-oms-shell-v154-c5-c6-c7-c8-c9-c10';
 const OPTIONAL_FILES = ['./zxing_reader_3.1.4.js', './zxing_reader_3.1.4.wasm'];
 const SHELL_FILES = ['./index.html', './manifest.json', './icon.svg'];
 
