@@ -22582,5 +22582,20 @@ html:not(.s45-ord-open) .s45-open, html.s45-ord-open .s45-shut { display: none; 
   window.afs8Orders = { open: open, parseCsv: parseCsv, xlsxRows: xlsxRows, toItems: toItems, digest: digest, present: present, slips: slips, production: production, stock: stock, invoices: invoices, labels: labels };
 })();
 </script>
+<script>
+// v9: the client database has no label-studio-v2 function, so Label Studio must not be offered (it would show "label service did not answer").
+// Product and address labels are made in the page instead: More > Upload orders sheet > address labels / pick lists.
+(function () {
+  "use strict";
+  window.lbCan = function () { return false; };
+  window.lbCanPrint = function () { return false; };
+  function toSheet() {
+    try { if (window.afs8Orders && window.afs8Orders.open) window.afs8Orders.open(); } catch (e) { }
+  }
+  window.lbOpen = toSheet;
+  window.lbFromMenu = function () { try { NV.after = toSheet; nvClose(); } catch (e) { toSheet(); } };
+  window.lbOpenCurrent = toSheet;
+})();
+</script>
 </body>
 </html>

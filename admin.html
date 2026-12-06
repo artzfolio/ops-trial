@@ -16909,11 +16909,11 @@ function a94Init() {
 }
 function a94Leave() { clearTimeout(A94.pvT); A94.pvSeq++; a94Revoke(); A94.pv = null; A94.today = null; A94.ask = false; }
 </script>
-<style id="client-scope">[onclick="a89Go('ceo')"],[onclick="a89Go('buying')"],[onclick="a89Go('integrations')"]{display:none !important}</style>
-<style id="client-pages">#page-a89ceo,#page-a90rm,#page-a92shop,#page-a92ship,#page-a93amz,#page-a95con{display:none !important}</style>
+<style id="client-scope">[onclick="a89Go('ceo')"],[onclick="a89Go('buying')"],[onclick="a89Go('integrations')"],[onclick="a89Go('labels')"],#fp-wrap{display:none !important}</style>
+<style id="client-pages">#page-a89ceo,#page-a90rm,#page-a92shop,#page-a92ship,#page-a93amz,#page-a95con,#page-a94lbl{display:none !important}</style>
 <script id="client-guard">
 (function () {
-  var HIDDEN = ['a89ceo', 'a90rm', 'rmctl', 'a92shop', 'a92ship', 'a93amz', 'a95con'], open = window.switchPage;
+  var HIDDEN = ['a89ceo', 'a90rm', 'rmctl', 'a92shop', 'a92ship', 'a93amz', 'a95con', 'a94lbl'], open = window.switchPage;
   window.switchPage = function (name) { if (HIDDEN.indexOf(String(name)) >= 0) return; return open.apply(this, arguments); };
 })();
 </script>
