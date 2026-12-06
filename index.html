@@ -22055,5 +22055,532 @@ html:not(.s45-ord-open) .s45-open, html.s45-ord-open .s45-shut { display: none; 
   if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', start); else setTimeout(start, 0);
 })();
 </script>
+<script>
+// v8 onboarding. (1) The owner chooses their own PIN right after the e-mail link, before the phone is paired.
+// (2) "Set up my team" for the signed-in owner/admin: add a staff member, set up a staff phone. Uses existing server functions;
+// the owner PIN function (oms_owner_set_pin_v1) is NEW and may not be switched on yet: then the page says so and goes on.
+// The PIN is typed in a password box, sent once, cleared at once, never stored, never shown, never logged.
+(function () {
+  "use strict";
+  var D = document;
+  var NOSIG = "No internet, or the server did not answer. Check Wi-Fi or mobile data, then try again.";
+  function el(tag, text, css) { var e = D.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; return e; }
+  function weak(p) {
+    if (!/^[0-9]{6}$/.test(p)) return "The PIN must be exactly 6 digits.";
+    if (/^(\d)\1{5}$/.test(p) || p === "123456" || p === "654321" || p === "012345" || p === "000123") return "That PIN is too easy to guess. Choose another.";
+    return "";
+  }
+  var BTN = "display:block;width:100%;min-height:48px;margin:0 0 10px;padding:10px;font-size:16px;font-weight:700;border-radius:10px;border:2px solid #1B4F8A;";
+  function btn(text, main, fn) {
+    var b = el("button", text, BTN + (main ? "background:#1B4F8A;color:#fff;" : "background:#fff;color:#1B4F8A;"));
+    b.type = "button"; b.onclick = fn; return b;
+  }
+  function field(box, label, type, id, extra) {
+    var l = el("label", label, "display:block;font-weight:700;margin-bottom:4px;"); l.htmlFor = id; box.appendChild(l);
+    var i = el("input", "", "display:block;width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #667;border-radius:8px;margin-bottom:12px;background:#fff;color:#111;");
+    i.id = id; i.type = type; i.autocomplete = "off"; i.setAttribute("spellcheck", "false"); i.setAttribute("autocapitalize", "off");
+    if (extra) for (var k in extra) i.setAttribute(k, extra[k]);
+    box.appendChild(i); return i;
+  }
+  function shell(id, title) {
+    var old = D.getElementById(id); if (old) old.remove();
+    var root = el("div", "", "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147482600;overflow:auto;background:#eef2f7;color:#111;font:16px/1.45 Arial,sans-serif;");
+    root.id = id;
+    var body = el("div", "", "max-width:420px;margin:0 auto;padding:20px 16px 40px;box-sizing:border-box;");
+    body.appendChild(el("h1", title, "font-size:21px;margin:0 0 10px;color:#1B4F8A;"));
+    root.appendChild(body); D.body.appendChild(root);
+    return { root: root, body: body };
+  }
+
+  // ---------- (1) owner PIN step inside the pairing ----------
+  // Ask the server first with a PIN it must refuse ("probe"): if the function is missing, the PIN is already chosen, or this
+  // e-mail is not the owner, the owner is not bothered with a PIN screen. Any other answer (or no answer): show the screen.
+  function ownerPin(tok) {
+    return window.afDevPost("/rest/v1/rpc/oms_owner_set_pin_v1", { p_new_pin: "probe" }, tok).then(function (r) {
+      var j = r.json || {}, code = String(j.code || j.error || "") + " " + String(j.message || "");
+      if (r.status === 404 || /PGRST202|could not find the function/i.test(code)) return "missing";
+      if (r.status === 401 || r.status === 403) return "notowner";
+      if (j.error === "ALREADY_SET") return "already";
+      return "";
+    }, function () { return ""; }).then(function (skip) { return skip || pinScreen(tok); });
+  }
+  function pinScreen(tok) {
+    return new Promise(function (resolve) {
+      var s = shell("afs8-pin", "Choose your own PIN"), b = s.body, busy = false;
+      var msg = el("p", "", "min-height:22px;margin:0 0 10px;font-weight:700;color:#8a1c1c;"); msg.id = "afs8-pin-msg"; msg.setAttribute("role", "status");
+      b.appendChild(el("p", "This is the PIN only you will know: 6 digits. You use it with your employee code to sign in. Do not tell anyone. Do not use your phone number or birth date.", "margin:0 0 14px;"));
+      var p1 = field(b, "New PIN (6 digits)", "password", "afs8-pin1", { inputmode: "numeric", maxlength: "6", autocomplete: "new-password" });
+      var p2 = field(b, "Type the same PIN again", "password", "afs8-pin2", { inputmode: "numeric", maxlength: "6", autocomplete: "new-password" });
+      b.appendChild(msg);
+      function say(t, calm) { msg.style.color = calm ? "#1B4F8A" : "#8a1c1c"; msg.textContent = t; }
+      function done(note) { s.root.remove(); resolve(note || ""); }
+      var save = btn("Save my PIN and continue", true, function () {
+        if (busy) return;
+        var a = p1.value, c = p2.value, w = weak(a);
+        if (w) return say(w);
+        if (a !== c) return say("The two PINs are not the same. Type them again.");
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return say(NOSIG);
+        busy = true; say("Saving...", true); p1.value = ""; p2.value = "";
+        window.afDevPost("/rest/v1/rpc/oms_owner_set_pin_v1", { p_new_pin: a }, tok).then(function (r) {
+          busy = false; a = c = "";
+          var j = r.json || {}, code = String(j.code || j.error || ""), text = String(j.message || "");
+          if (r.status === 404 || /PGRST202|could not find the function/i.test(code + " " + text)) { say("Setting your own PIN is not switched on for this company yet. Press Continue. Tell your supplier.", true); save.style.display = "none"; skip.textContent = "Continue"; return; }
+          if (r.status === 401 || r.status === 403) return say("This e-mail is not the owner of the company, so it cannot set a PIN. Press Continue only if you already have a PIN.");
+          if (r.ok && j.ok === true) return done("saved");
+          if (r.ok && j.error === "ALREADY_SET") return done("already");
+          if (r.ok && j.error === "BAD_PIN") return say(j.message || "That PIN is not allowed. Choose another.");
+          if (r.status >= 500) return say("The server has a problem just now. Wait a few minutes, then try again.");
+          say("The PIN was not saved (number " + r.status + "). Try again, or tell your supplier this number.");
+        }, function () { busy = false; a = c = ""; say(NOSIG); });
+      });
+      var skip = btn("Skip: I already have a PIN", false, function () { if (!busy) done("skipped"); });
+      b.appendChild(save); b.appendChild(skip);
+    });
+  }
+  function hookPair() {
+    var orig = window.afDevPairFinish, verify = window.afOwnerVerify;
+    if (typeof orig !== "function" || typeof verify !== "function" || orig.afs8) return;
+    window.afDevPairFinish = function (email, entry) {
+      return verify(email, entry).then(function (r) {
+        if (!r || !r.ok || !r.json || !r.json.access_token) throw new Error((r && r.json && (r.json.message || r.json.msg)) || "That link did not work. It may be old or already used.");
+        var tok = r.json.access_token;
+        return ownerPin(tok).then(function () {
+          // hand the already-checked link token to the page's own pairing code, once
+          window.afOwnerVerify = function () { window.afOwnerVerify = verify; return Promise.resolve({ ok: true, status: 200, json: { access_token: tok } }); };
+          return orig(email, "").then(function (p) { window.afOwnerVerify = verify; return p; }, function (e) { window.afOwnerVerify = verify; throw e; });
+        });
+      });
+    };
+    window.afDevPairFinish.afs8 = true;
+  }
+
+  // ---------- (2) Set up my team ----------
+  var ROLES = [["WAREHOUSE_STAFF", "Warehouse staff"], ["SUPERVISOR", "Supervisor"], ["PRODUCTION", "Production"], ["BILLING_OPERATOR", "Billing"], ["ADMIN", "Admin"]];
+  function admin() { try { var r = String(state.session.role || "").toUpperCase(); return r === "OWNER" || r === "ADMIN"; } catch (e) { return false; } }
+  function team() {
+    if (!admin() || !window.db) return;
+    var s = shell("afs8-team", "Set up my team"), b = s.body, busy = false;
+    var me = ""; try { me = state.session.employee_code; } catch (e) { }
+    b.appendChild(el("p", "Step 1. Add a staff member. They sign in with the code and the PIN you type here. Tell them privately, and ask them to keep it to themselves.", "margin:0 0 12px;"));
+    var code = field(b, "Employee code (3 to 12 letters or digits)", "text", "afs8-code", { maxlength: "12", autocapitalize: "characters" });
+    var name = field(b, "Name", "text", "afs8-name", { maxlength: "40" });
+    var rl = el("label", "Job", "display:block;font-weight:700;margin-bottom:4px;"); rl.htmlFor = "afs8-role"; b.appendChild(rl);
+    var role = el("select", "", "display:block;width:100%;padding:12px;font-size:16px;margin-bottom:12px;border-radius:8px;border:1px solid #667;background:#fff;color:#111;"); role.id = "afs8-role";
+    ROLES.forEach(function (x) { var o = el("option", x[1]); o.value = x[0]; role.appendChild(o); }); b.appendChild(role);
+    var pin = field(b, "Starting PIN for this person (6 digits)", "password", "afs8-spin", { inputmode: "numeric", maxlength: "6", autocomplete: "new-password" });
+    var sec = field(b, "Your admin password (typed once, not kept)", "password", "afs8-secret", { autocomplete: "off" });
+    var out = el("p", "", "min-height:22px;margin:0 0 10px;font-weight:700;color:#8a1c1c;white-space:pre-wrap;"); out.id = "afs8-team-msg"; out.setAttribute("role", "status");
+    function say(t, calm) { out.style.color = calm ? "#1B6B2F" : "#8a1c1c"; out.textContent = t; }
+    b.appendChild(btn("Add this person", true, function () {
+      if (busy) return;
+      var c = code.value.trim().toUpperCase(), n = name.value.trim(), p = pin.value, k = sec.value;
+      if (!/^[A-Z0-9]{3,12}$/.test(c)) return say("The code must be 3 to 12 letters or digits, no spaces.");
+      if (!n) return say("Type the person's name.");
+      var w = weak(p); if (w) return say(w);
+      if (!k) return say("Type your admin password.");
+      busy = true; say("Saving...", true);
+      var args = { p_admin_secret: k, p_employee_code: c, p_display_name: n, p_role: role.value, p_initial_pin: p, p_caller_employee_code: me };
+      pin.value = ""; sec.value = ""; k = p = "";
+      Promise.resolve(window.db.rpc("oms_admin_add_employee", args)).then(function (r) {
+        busy = false; args = null;
+        if (r.error) {
+          var m = String(r.error.message || "");
+          if (r.error.code === "28000" || /invalid admin secret/i.test(m)) return say("The admin password is not right. Nothing was saved.");
+          if (r.error.code === "23505" || /duplicate|unique/i.test(m)) return say("That code is already used. Choose another code.");
+          return say("Not saved: " + (m || "the server refused") + ".");
+        }
+        say("Added " + n + ". They sign in with code " + c + " and the PIN you typed.", true); code.value = ""; name.value = "";
+      }, function () { busy = false; args = null; say(NOSIG); });
+    }));
+    b.appendChild(out);
+    b.appendChild(el("p", "Step 2. Set up a staff phone. Two ways: (a) the staff member opens this web address on their phone and follows the screen; or (b) press the button below to show a square code (QR) that their phone scans.", "margin:14px 0 12px;"));
+    b.appendChild(btn("Show a QR for a staff phone", false, function () {
+      if (typeof window.af44Open === "function") { s.root.remove(); window.af44Open(); } else say("This screen is not available here. Use way (a).");
+    }));
+    b.appendChild(el("p", "Step 3. On the phone, open the browser menu and choose Add to Home Screen. The app then opens full screen like any other app.", "margin:14px 0 12px;"));
+    b.appendChild(btn("Close", false, function () { s.root.remove(); }));
+  }
+  setInterval(function () {
+    var body = D.getElementById("nv-body"), have = D.getElementById("afs8-team-btn"), more = false;
+    try { more = NV.open && NV.grp === "more"; } catch (e) { }
+    if (!admin() || !more) { if (have) have.remove(); return; }
+    if (!body || have) return;
+    var b = el("button", "Set up my team (staff and phones)"); b.type = "button"; b.id = "afs8-team-btn"; b.className = "settings-btn"; b.onclick = team;
+    body.appendChild(b);
+  }, 1000);
+  hookPair();
+  window.afs8Setup = { ownerPin: ownerPin, team: team, weak: weak };
+})();
+</script>
+<script>
+// v8 "Upload orders sheet" and browser output (pick list with QR, production list, stock summary, invoice, address label).
+// Needs no PC tool and no shared folder: everything is made in the page and printed (or saved as PDF) from the phone or PC browser.
+// Server use: only the existing oms_allocate_pick (same call and same PIN steps as the app's own Bulk pick sheet).
+(function () {
+  "use strict";
+  var D = document, MAXLINES = 500, MAXFILE = 1000000, MAXXLSX = 3000000, box = null, busy = false, S = null;
+  var CHANNELS = ["SELLER1", "SELLER2", "FLEX", "EASYSHIP", "SHOPIFY", "FLIPKART", "MYNTRA", "DIRECT", "REFERRAL"];
+  var ALIAS = {
+    order: ["orderid", "order", "ordernumber", "orderno", "ordernr", "ref", "reference"],
+    channel: ["channel", "source", "marketplace", "saleschannel"],
+    sku: ["sku", "skuorasin", "asin", "item", "itemcode", "productcode", "skucode"],
+    qty: ["qty", "quantity", "units", "pieces", "pcs"],
+    customer: ["customer", "customername", "buyer", "buyername", "shipto", "billto"],
+    address: ["address", "shippingaddress", "shipaddress", "deliveryaddress"],
+    price: ["price", "unitprice", "rate", "sellingprice", "priceperunit"],
+    gst: ["gst", "gstpercent", "gstrate", "tax", "taxpercent", "gst%"]
+  };
+  var TEMPLATE = "order_id,channel,sku,qty,customer,address,price,gst\r\n" +
+    "SAMPLE-1001,DIRECT,SAMPLE-ITEM-01,2,Sample Customer One,\"12 Example Street, Sample City 000000\",499.00,12\r\n" +
+    "SAMPLE-1001,DIRECT,SAMPLE-ITEM-02,1,Sample Customer One,\"12 Example Street, Sample City 000000\",250.00,12\r\n" +
+    "SAMPLE-1002,SHOPIFY,SAMPLE-ITEM-01,5,Sample Customer Two,\"7 Test Road, Sample Town 000001\",499.00,12\r\n";
+
+  function manager() { try { return !!isListingManager(); } catch (e) { return false; } }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function el(tag, props, text) {
+    var n = D.createElement(tag), k;
+    for (k in props || {}) n.setAttribute(k, props[k]);
+    if (text) n.textContent = text;
+    return n;
+  }
+  function pl(n, one, many) { return n + " " + (n === 1 ? one : many || one + "s"); }
+  function money(n) { try { return new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n); } catch (e) { return (Math.round(n * 100) / 100).toFixed(2); } }
+  function today() { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  function qr(payload) {
+    try { if (typeof qrSvg === "function") return qrSvg(payload, 3); } catch (e) { }
+    return "<div>QR not available</div>";
+  }
+
+  // ---------- reading the file ----------
+  function parseCsv(t) {
+    var rows = [], nums = [], row = [], cell = "", q = false, line = 1, start = 1, i, c, d = ",";
+    t = String(t).replace(/^﻿/, "");
+    var first = t.split(/\r?\n/)[0] || "";
+    if (first.indexOf(",") < 0) { if (first.indexOf("\t") >= 0) d = "\t"; else if (first.indexOf(";") >= 0) d = ";"; }
+    function endRow() { row.push(cell); cell = ""; if (row.some(function (v) { return v.trim() !== ""; })) { rows.push(row); nums.push(start); } row = []; start = line; }
+    for (i = 0; i < t.length; i++) {
+      c = t[i];
+      if (q) { if (c === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; } else { if (c === "\n") line++; cell += c; } }
+      else if (c === '"') q = true;
+      else if (c === d) { row.push(cell); cell = ""; }
+      else if (c === "\n" || c === "\r") { if (c === "\r" && t[i + 1] === "\n") i++; line++; endRow(); }
+      else cell += c;
+    }
+    if (cell !== "" || row.length) endRow();
+    rows.nums = nums; rows.openQuote = q;
+    return rows;
+  }
+  function xlsxRows(bytes) {
+    if (typeof DecompressionStream === "undefined") return Promise.resolve({ error: "This phone cannot open Excel files. Save the sheet as CSV and upload that." });
+    var idx;
+    try { idx = xlsxZipIndex(bytes); } catch (e) { return Promise.resolve({ error: "This is not a readable .xlsx file. Save the sheet as CSV and upload that." }); }
+    return Promise.all([xlsxZipText(bytes, idx, "xl/workbook.xml"), xlsxZipText(bytes, idx, "xl/_rels/workbook.xml.rels"), xlsxZipText(bytes, idx, "xl/sharedStrings.xml")]).then(function (t) {
+      var wb = t[0] || "", rels = t[1] || "", sst = t[2] || "", m, rid = null;
+      m = /<(?:\w+:)?sheet\b([^>]*?)\/?>/.exec(wb);
+      if (m) { var r = /(?:^|\s)[\w]+:id\s*=\s*"([^"]*)"/.exec(m[1]); rid = r ? r[1] : null; }
+      if (!rid) return { error: "The file has no sheet. Save the sheet as CSV and upload that." };
+      var target = null, rr = /<(?:\w+:)?Relationship\b([^>]*?)\/?>/g;
+      while ((m = rr.exec(rels))) { if (_xattr(m[1], "Id") === rid) { target = _xattr(m[1], "Target"); break; } }
+      if (!target) return { error: "The first sheet could not be found inside the file. Save it as CSV and upload that." };
+      var path = target.charAt(0) === "/" ? target.slice(1) : "xl/" + target.replace(/^\.\//, "");
+      var shared = [], rs = /<(?:\w+:)?si\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?si>)/g;
+      while ((m = rs.exec(sst))) shared.push(_xtexts(m[1] || ""));
+      return xlsxZipText(bytes, idx, path).then(function (sheet) {
+        if (sheet == null) return { error: "The first sheet could not be read. Save it as CSV and upload that." };
+        var out = [], nums = [], rowNo = 0, rowRe = /<(?:\w+:)?row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?row>)/g, rm;
+        while ((rm = rowRe.exec(sheet))) {
+          var ra = _xattr(rm[1], "r"); rowNo = ra ? parseInt(ra, 10) : rowNo + 1;
+          var cells = [], colNo = 0, cellRe = /<(?:\w+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?c>)/g, cm;
+          while ((cm = cellRe.exec(rm[2] || ""))) {
+            var ref = _xattr(cm[1], "r"), typ = _xattr(cm[1], "t") || "n", inner = cm[2] || "";
+            colNo = ref ? _xcolNum(ref.replace(/[0-9$]/g, "").toUpperCase()) : colNo + 1;
+            if (colNo > 20) continue;
+            var vm = /<(?:\w+:)?v(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?v>/.exec(inner), v = vm ? xlsxUnescape(vm[1]) : "", val = "";
+            if (typ === "s") val = shared[parseInt(v, 10)] || ""; else if (typ === "inlineStr") val = _xtexts(inner);
+            else if (typ === "str") val = v; else if (typ === "b") val = v === "1" ? "TRUE" : "FALSE"; else if (typ === "e") val = ""; else val = v === "" ? "" : _xnum(v);
+            cells[colNo - 1] = String(val).trim();
+          }
+          for (var k = 0; k < cells.length; k++) if (cells[k] == null) cells[k] = "";
+          if (cells.some(function (x) { return x !== ""; })) { out.push(cells); nums.push(rowNo); }
+          if (out.length > 5000) break;
+        }
+        out.nums = nums; out.openQuote = false;
+        return { rows: out };
+      });
+    }).catch(function () { return { error: "This .xlsx file could not be read. Save the sheet as CSV and upload that." }; });
+  }
+
+  // ---------- understanding the rows ----------
+  function norm(h) { return String(h || "").toLowerCase().replace(/[^a-z0-9%]/g, ""); }
+  function toItems(rows) {
+    var errors = [], items = [];
+    if (!rows || !rows.length) return { errors: ["The file is empty."], items: [] };
+    if (rows.openQuote) return { errors: ["A quote mark is opened and never closed. Nothing was read."], items: [] };
+    if (rows.some(function (r) { return r.join("").indexOf("�") >= 0; })) return { errors: ["Some letters cannot be read. Save the file as CSV UTF-8. Nothing was read."], items: [] };
+    var head = rows[0].map(norm), col = {}, k;
+    for (k in ALIAS) { for (var j = 0; j < head.length; j++) if (ALIAS[k].indexOf(head[j]) >= 0) { col[k] = j; break; } }
+    var miss = ["order", "sku", "qty"].filter(function (x) { return col[x] == null; });
+    if (miss.length) return { errors: ["The first row must hold the column names. Missing: " + miss.map(function (x) { return { order: "order_id", sku: "sku", qty: "qty" }[x]; }).join(", ") + "."], items: [] };
+    if (rows.length - 1 > MAXLINES) return { errors: ["At most " + MAXLINES + " lines in one file. Split the file."], items: [] };
+    var seen = {};
+    rows.slice(1).forEach(function (r, n) {
+      var no = (rows.nums && rows.nums[n + 1]) || n + 2;
+      function g(x) { return col[x] == null ? "" : String(r[col[x]] == null ? "" : r[col[x]]).trim(); }
+      var o = { order: g("order").toUpperCase(), channel: (g("channel") || "DIRECT").toUpperCase().replace(/[\s-]/g, ""), sku: g("sku").toUpperCase(), qty: g("qty"),
+        customer: g("customer"), address: g("address"), price: g("price").replace(/[,₹]|rs\.?/gi, "").trim(), gst: g("gst").replace(/%/g, "").trim(), row: no };
+      var bad = [];
+      if (!/^[A-Z0-9][A-Z0-9_\-\/\.]{2,40}$/.test(o.order)) bad.push("order_id must be 3 to 41 letters, digits or - _ / .");
+      if (CHANNELS.indexOf(o.channel) < 0) bad.push("channel \"" + o.channel + "\" is not one of " + CHANNELS.join(", "));
+      if (!/^[A-Z0-9][A-Z0-9_\-.\/]{1,59}$/.test(o.sku)) bad.push("sku is missing or has odd characters");
+      if (!/^[0-9]{1,6}$/.test(o.qty) || parseInt(o.qty, 10) < 1) bad.push("qty must be a whole number, 1 or more");
+      if (o.price !== "" && !(isFinite(Number(o.price)) && Number(o.price) >= 0)) bad.push("price is not a number");
+      if (o.gst !== "" && !(isFinite(Number(o.gst)) && Number(o.gst) >= 0 && Number(o.gst) <= 100)) bad.push("gst must be 0 to 100");
+      if (bad.length) { errors.push("Row " + no + ": " + bad.join("; ")); return; }
+      o.qty = parseInt(o.qty, 10); o.price = o.price === "" ? null : Number(o.price); o.gst = o.gst === "" ? null : Number(o.gst);
+      var key = o.order + "|" + o.sku + "|" + o.price + "|" + o.gst;
+      if (seen[key] != null) { items[seen[key]].qty += o.qty; return; }
+      seen[key] = items.length; items.push(o);
+    });
+    if (!errors.length && !items.length) errors.push("There are no order lines under the column names.");
+    return { errors: errors, items: items };
+  }
+
+  // ---------- what the server answered ----------
+  function digest(items, d) {
+    var lines = d.lines || [], orders = {}, order = [];
+    items.forEach(function (i) {
+      if (!orders[i.order]) { orders[i.order] = { id: i.order, channel: i.channel, customer: i.customer, address: i.address, rows: [], open: [], short: [], bad: [] }; order.push(i.order); }
+      var o = orders[i.order]; o.rows.push(i); if (!o.customer && i.customer) o.customer = i.customer; if (!o.address && i.address) o.address = i.address;
+    });
+    var name = {};
+    lines.forEach(function (l) {
+      var o = orders[l.order_id]; if (!o) return;
+      var key = String(l.input || l.sku_code || "").toUpperCase();
+      if (l.product_name && !name[o.id + "|" + key]) name[o.id + "|" + key] = l.product_name;
+      var st = String(l.status || "").toUpperCase();
+      if (st === "OPEN" || st === "PICKED") o.open.push(l); else if (st === "SHORT") o.short.push(l); else o.bad.push(l);
+    });
+    return { orders: order.map(function (k) { return orders[k]; }), name: name, committed: !!d.committed, batch: d.batch_id };
+  }
+  function productName(g, o, r) { return g.name[o.id + "|" + String(r.sku).toUpperCase()] || ""; }
+  function sum(a, f) { return a.reduce(function (t, x) { return t + Number(f(x) || 0); }, 0); }
+
+  // ---------- paper ----------
+  var CSS = "#afs8-sheet{position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147482800;background:#fff;color:#111;overflow:auto;font:14px/1.4 Arial,Helvetica,sans-serif}" +
+    "#afs8-sheet .bar{position:sticky;top:0;z-index:2;background:#1B4F8A;padding:8px;display:flex;gap:8px;flex-wrap:wrap}" +
+    "#afs8-sheet .bar button{min-height:44px;padding:0 16px;font-size:15px;font-weight:700;border:0;border-radius:8px;background:#fff;color:#1B4F8A}" +
+    "#afs8-sheet .doc{padding:12px;max-width:210mm;margin:0 auto;box-sizing:border-box}" +
+    "#afs8-sheet h1{font-size:18px;margin:0 0 4px;color:#0A1628}#afs8-sheet .meta{color:#555;font-size:12px;margin:0 0 8px}" +
+    "#afs8-sheet table{border-collapse:collapse;width:100%;margin:6px 0}#afs8-sheet td,#afs8-sheet th{border:1px solid #ccd;padding:5px;font-size:12px;vertical-align:middle;text-align:left}" +
+    "#afs8-sheet th{background:#0A1628;color:#fff}#afs8-sheet .r{text-align:right}#afs8-sheet .c{text-align:center}" +
+    "#afs8-sheet .qrc svg{display:block;width:28mm;height:28mm}#afs8-sheet .big{font-size:18px;font-weight:700;text-align:center}" +
+    "#afs8-sheet .pg{padding-bottom:12px;margin-bottom:12px;border-bottom:2px dashed #99a}#afs8-sheet .warn{color:#8a1c1c;font-weight:700}" +
+    "#afs8-sheet .lab{border:2px solid #111;padding:8px;box-sizing:border-box;width:100mm;min-height:148mm;margin:0 auto 12px}" +
+    "@media print{body>*:not(#afs8-sheet){display:none!important}#afs8-sheet{position:static!important;overflow:visible!important}#afs8-sheet .bar{display:none!important}" +
+    "#afs8-sheet .pg{page-break-after:always;border-bottom:0}#afs8-sheet .lab{page-break-after:always;border:1px solid #000;margin:0}#afs8-sheet td,#afs8-sheet th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}";
+  function present(title, html, pageCss) {
+    var old = D.getElementById("afs8-sheet"); if (old) old.remove();
+    var st = D.getElementById("afs8-css");
+    if (!st) { st = el("style"); st.id = "afs8-css"; D.head.appendChild(st); }
+    st.textContent = CSS + "@media print{@page{" + (pageCss || "size:A4;margin:10mm") + "}}";
+    var root = el("div"); root.id = "afs8-sheet"; root.setAttribute("role", "dialog"); root.setAttribute("aria-label", title);
+    var bar = el("div", { "class": "bar" });
+    var p = el("button", { type: "button", id: "afs8-print" }, "Print or save as PDF"); p.onclick = function () { try { window.print(); } catch (e) { } };
+    var c = el("button", { type: "button", id: "afs8-sheet-close" }, "Close"); c.onclick = function () { root.remove(); };
+    bar.appendChild(p); bar.appendChild(c); root.appendChild(bar);
+    var doc = el("div", { "class": "doc" }); doc.innerHTML = html; root.appendChild(doc);
+    D.body.appendChild(root); return root;
+  }
+  var CO = function () { return esc(window.AFS7_COMPANY || "Your company"); };
+  function head(t, g, extra) { return "<h1>" + t + "</h1><div class=\"meta\">" + CO() + " &bull; " + esc(today()) + (extra ? " &bull; " + extra : "") + "</div>"; }
+
+  function slips(g) {
+    if (!g.committed) return null;
+    var h = "";
+    g.orders.forEach(function (o) {
+      if (!o.open.length && !o.short.length) return;
+      var rows = o.open.map(function (l) {
+        var payload = "AF3|R" + l.res_id + (l.bin_code ? "|" + String(l.bin_code).toUpperCase() : "");
+        return "<tr><td class=\"c\">" + esc(l.pick_line) + "/" + esc(l.pick_total) + "</td><td class=\"qrc\">" + qr(payload) + "</td><td><b>" + esc(l.sku_code) + "</b><br>" + esc(l.product_name || "") +
+          "<br><small>list R" + esc(l.res_id) + "</small></td><td class=\"big\">" + esc(l.bin_code) + "</td><td class=\"big\">" + esc(l.qty) + "</td><td style=\"width:12mm\"></td></tr>";
+      }).join("");
+      var wait = o.short.length ? "<p class=\"warn\">Waiting for stock (see the production list): " + o.short.map(function (l) { return esc(l.sku_code || l.input) + " x " + esc(l.qty); }).join(", ") + "</p>" : "";
+      h += "<div class=\"pg\">" + head("Pick list: " + esc(o.id), g, "channel " + esc(o.channel) + (o.customer ? " &bull; " + esc(o.customer) : "")) +
+        (o.open.length ? "<table><tr><th>Line</th><th>Scan</th><th>Product</th><th>Bin</th><th>Qty</th><th>Done</th></tr>" + rows + "</table>" : "<p>No piece of this order can be taken from stock now.</p>") + wait +
+        "<div class=\"meta\">Scan each QR on the PICK tab, then the bin sticker, then each piece.</div></div>";
+    });
+    return h || "<p>Nothing to pick.</p>";
+  }
+  function production(g) {
+    var by = {}, keys = [], bad = [];
+    g.orders.forEach(function (o) {
+      o.short.forEach(function (l) {
+        var k = String(l.sku_code || l.input);
+        if (!by[k]) { by[k] = { sku: k, name: l.product_name || "", qty: 0, orders: [] }; keys.push(k); }
+        by[k].qty += Number(l.qty || 0); if (by[k].orders.indexOf(o.id) < 0) by[k].orders.push(o.id);
+      });
+      o.bad.forEach(function (l) { bad.push({ o: o.id, l: l }); });
+    });
+    keys.sort();
+    var rows = keys.map(function (k) { var x = by[k]; return "<tr><td><b>" + esc(x.sku) + "</b></td><td>" + esc(x.name) + "</td><td class=\"big\">" + esc(x.qty) + "</td><td>" + esc(x.orders.join(", ")) + "</td><td style=\"width:12mm\"></td></tr>"; }).join("");
+    var h = "<div class=\"pg\">" + head("Production list: pieces to make", g, g.committed ? "stock reserved" : "check only, stock not reserved yet") +
+      (keys.length ? "<table><tr><th>SKU</th><th>Product</th><th>Make</th><th>For orders</th><th>Done</th></tr>" + rows + "</table><p><b>Total to make: " + sum(keys, function (k) { return by[k].qty; }) + " pieces</b></p>" : "<p>Nothing to make: every line is covered by stock.</p>");
+    if (bad.length) h += "<p class=\"warn\">Lines that cannot be used:</p><table><tr><th>Order</th><th>SKU</th><th>Qty</th><th>Why</th></tr>" + bad.map(function (x) { return "<tr><td>" + esc(x.o) + "</td><td>" + esc(x.l.input || x.l.sku_code) + "</td><td>" + esc(x.l.qty) + "</td><td>" + esc(x.l.message || x.l.status) + "</td></tr>"; }).join("") + "</table>";
+    return h + "</div>";
+  }
+  function stock(g) {
+    var by = {}, keys = [];
+    g.orders.forEach(function (o) {
+      o.open.concat(o.short).forEach(function (l) {
+        var k = String(l.sku_code || l.input); if (!k) return;
+        if (!by[k]) { by[k] = { sku: k, name: l.product_name || "", want: 0, stock: 0, make: 0, bins: [] }; keys.push(k); }
+        var q = Number(l.qty || 0), x = by[k]; x.want += q;
+        if (String(l.status).toUpperCase() === "SHORT") x.make += q; else { x.stock += q; if (l.bin_code && x.bins.indexOf(l.bin_code) < 0) x.bins.push(l.bin_code); }
+      });
+    });
+    keys.sort();
+    return { keys: keys, by: by, html: "<table><tr><th>SKU</th><th class=\"r\">Ordered</th><th class=\"r\">From stock</th><th class=\"r\">To make</th><th>Bins</th></tr>" + keys.map(function (k) { var x = by[k]; return "<tr><td>" + esc(x.sku) + "</td><td class=\"r\">" + x.want + "</td><td class=\"r\">" + x.stock + "</td><td class=\"r\">" + x.make + "</td><td>" + esc(x.bins.join(", ")) + "</td></tr>"; }).join("") + "</table>" };
+  }
+  function invoices(g) {
+    var h = "";
+    g.orders.forEach(function (o) {
+      var total = 0, taxTotal = 0, rows = o.rows.map(function (r, n) {
+        var amt = r.price == null ? null : r.price * r.qty, tax = amt != null && r.gst ? amt * r.gst / (100 + r.gst) : 0;
+        if (amt != null) total += amt; taxTotal += tax;
+        return "<tr><td class=\"c\">" + (n + 1) + "</td><td><b>" + esc(r.sku) + "</b><br>" + esc(productName(g, o, r)) + "</td><td class=\"r\">" + r.qty + "</td><td class=\"r\">" + (r.price == null ? "-" : money(r.price)) +
+          "</td><td class=\"r\">" + (r.gst == null ? "-" : esc(r.gst) + "%") + "</td><td class=\"r\">" + (amt == null ? "-" : money(amt)) + "</td></tr>";
+      }).join("");
+      var anyPrice = o.rows.some(function (r) { return r.price != null; });
+      h += "<div class=\"pg\"><table style=\"border:0\"><tr><td style=\"border:0\">" + head("Invoice: INV-" + esc(o.id), g, "order " + esc(o.id)) + "<b>Sold by</b> " + CO() + "<br><b>Bill and ship to</b><br>" + esc(o.customer || "-") +
+        "<br><span style=\"white-space:pre-wrap\">" + esc(o.address || "") + "</span></td><td class=\"qrc\" style=\"border:0;width:30mm\">" + qr("INV|" + o.id) + "</td></tr></table>" +
+        "<table><tr><th>#</th><th>Item</th><th class=\"r\">Qty</th><th class=\"r\">Price</th><th class=\"r\">GST</th><th class=\"r\">Amount</th></tr>" + rows + "</table>" +
+        (anyPrice ? "<p class=\"r\"><b>Total: Rs. " + money(total) + "</b>" + (taxTotal ? "<br>of which GST: Rs. " + money(taxTotal) : "") + "</p><div class=\"meta\">Prices are taken as including GST.</div>" : "<p class=\"warn\">No price was in the sheet, so there is no amount.</p>") +
+        "<div class=\"meta\">Made from the uploaded sheet. Check the tax details before you give this to a customer.</div></div>";
+    });
+    return h;
+  }
+  function labels(g) {
+    return g.orders.map(function (o) {
+      return "<div class=\"lab\"><div class=\"meta\">Ship to</div><div class=\"big\" style=\"text-align:left\">" + esc(o.customer || "(no name in the sheet)") + "</div><div style=\"white-space:pre-wrap;font-size:15px;margin:6px 0 10px\">" + esc(o.address || "(no address in the sheet)") +
+        "</div><div class=\"qrc\" style=\"float:right\">" + qr(o.id) + "</div><div><b>Order</b> " + esc(o.id) + "<br><b>Channel</b> " + esc(o.channel) + "<br><b>Pieces</b> " + sum(o.rows, function (r) { return r.qty; }) + "<br><b>From</b> " + CO() + "</div><div style=\"clear:both\"></div></div>";
+    }).join("");
+  }
+
+  // ---------- the screen ----------
+  function close() { if (box) { box.remove(); box = null; } S = null; }
+  function open() {
+    if (!manager() || !window.db) return;
+    close();
+    box = el("div", { id: "afs8-orders", style: "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147482700;overflow:auto;background:#eef2f7;color:#111;font:16px/1.45 Arial,sans-serif" });
+    var b = el("div", { style: "max-width:520px;margin:0 auto;padding:16px 16px 40px;box-sizing:border-box" }); box.appendChild(b);
+    b.appendChild(el("h1", { style: "font-size:21px;margin:0 0 8px;color:#1B4F8A" }, "Upload orders sheet"));
+    b.appendChild(el("p", { style: "margin:0 0 10px" }, "One row per product in an order. Columns: order_id, sku, qty. Optional: channel, customer, address, price, gst. Choose a CSV or Excel (.xlsx) file, or paste rows below."));
+    var file = el("input", { type: "file", id: "afs8-file", accept: ".csv,.txt,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", style: "display:block;width:100%;margin:0 0 10px;font-size:15px" });
+    var text = el("textarea", { id: "afs8-text", rows: "5", style: "display:block;width:100%;box-sizing:border-box;font:13px monospace;padding:8px;margin:0 0 10px", placeholder: "order_id,sku,qty\nSAMPLE-1,SAMPLE-ITEM-01,2" });
+    var out = el("div", { id: "afs8-out", role: "status", style: "margin:10px 0;white-space:pre-wrap" });
+    var act = el("div", { id: "afs8-act" });
+    function say(t, cls) { out.textContent = t; out.style.color = cls === "err" ? "#8a1c1c" : cls === "ok" ? "#1B6B2F" : "#111"; }
+    function sbtn(t, id, fn, main) {
+      var x = el("button", { type: "button", id: id, style: "display:block;width:100%;min-height:48px;margin:0 0 8px;padding:8px;font-size:16px;font-weight:700;border-radius:10px;border:2px solid #1B4F8A;" + (main ? "background:#1B4F8A;color:#fff" : "background:#fff;color:#1B4F8A") }, t);
+      x.onclick = fn; return x;
+    }
+    function readFile() {
+      var f = file.files && file.files[0]; if (!f) return Promise.resolve(null);
+      var xl = /\.(xlsx|xlsm)$/i.test(f.name || "") || /spreadsheetml/i.test(f.type || "");
+      if (/\.(xls|ods|numbers)$/i.test(f.name || "")) return Promise.resolve({ error: "This kind of file cannot be read here. Save the sheet as CSV (or .xlsx) and upload that." });
+      if (f.size > (xl ? MAXXLSX : MAXFILE)) return Promise.resolve({ error: "The file is too large. Split it into smaller files." });
+      if (xl) return f.arrayBuffer().then(function (ab) { return xlsxRows(new Uint8Array(ab)); });
+      return f.text().then(function (t) { return { rows: parseCsv(t) }; });
+    }
+    function check() {
+      if (busy) return; busy = true; say("Reading...");
+      var from = (file.files && file.files[0]) ? readFile() : Promise.resolve(text.value.trim() ? { rows: parseCsv(text.value) } : null);
+      from.then(function (r) {
+        if (!r) { busy = false; return say("Choose a file or paste rows first.", "err"); }
+        if (r.error) { busy = false; return say(r.error, "err"); }
+        var p = toItems(r.rows);
+        if (p.errors.length) { busy = false; S = null; act.textContent = ""; return say("Fix these in the sheet first. Nothing was sent.\n" + p.errors.slice(0, 40).join("\n") + (p.errors.length > 40 ? "\n... and " + (p.errors.length - 40) + " more" : ""), "err"); }
+        say("Checking stock...");
+        return ask(p.items, false, null).then(function (d) {
+          busy = false;
+          if (!d) return;
+          S = { items: p.items, g: digest(p.items, d) }; draw();
+        });
+      }, function () { busy = false; say("The file could not be read. Save it as CSV and try again.", "err"); });
+    }
+    function ask(items, commit, creds) {
+      var args = { p_lines: items.map(function (i) { return { order_id: i.order, channel: i.channel, sku: i.sku, qty: String(i.qty) }; }), p_commit: !!commit, p_partial_ok: true, p_source: "APP_BULK", p_label: "SHEET " + today() };
+      if (commit) { args.p_employee_code = creds.code; args.p_pin = creds.pin; }
+      return Promise.resolve(window.db.rpc("oms_allocate_pick", args)).then(function (r) {
+        if (r.error) {
+          var m = String(r.error.message || "");
+          say("Could not " + (commit ? "reserve" : "check") + ": " + (/could not find the function|schema cache/i.test(m) ? "this company's database does not have the pick function yet. Tell your supplier." : m || "the server refused") + ".", "err"); return null;
+        }
+        var d = r.data || {};
+        if (!d.ok) {
+          if (d.error === "ADMIN_PIN_REJECTED" && commit) return "pin";
+          say(String(d.message || d.error || "Refused.") + (commit ? " Nothing was reserved." : ""), "err"); return null;
+        }
+        return d;
+      }, function () { say("No answer from the server. " + (commit ? "Check first whether it was reserved before trying again." : "Try again."), "err"); return null; });
+    }
+    function reserve() {
+      if (busy || !S) return;
+      if (typeof r41gPickCreds !== "function") return say("PIN entry is not available on this screen.", "err");
+      busy = true;
+      var items = S.items;
+      function go(c) { return ask(items, true, c); }
+      r41gPickCreds("Reserve stock for " + pl(new Set(items.map(function (i) { return i.order; })).size, "order") + " and make pick lists?").then(function (c) {
+        if (!c) { busy = false; return say("Cancelled. Nothing was reserved."); }
+        if (c.mismatch) { busy = false; return say("The code typed is not the person signed in. Nothing was reserved.", "err"); }
+        say("Reserving stock...");
+        return go(c).then(function (v) {
+          if (v === "pin") {
+            if (typeof requirePin !== "function") { busy = false; return say("The PIN was not accepted. Nothing was reserved.", "err"); }
+            return requirePin("Reserve stock.").then(function (c2) {
+              try { c2 = rqpOwnOnly(c2); } catch (e) { }
+              if (!c2) { busy = false; return say("Cancelled. Nothing was reserved."); }
+              return go({ code: c2.code || c.code, pin: c2.pin }).then(fin);
+            });
+          }
+          return fin(v);
+        });
+      }).catch(function () { busy = false; say("Something went wrong. Check whether it was reserved before trying again.", "err"); });
+      function fin(d) { busy = false; if (d && d !== "pin") { S.g = digest(items, d); draw(); } }
+    }
+    function draw() {
+      var g = S.g, nOrd = g.orders.length, nOpen = sum(g.orders, function (o) { return o.open.length; }), mk = sum(g.orders, function (o) { return sum(o.short, function (l) { return l.qty; }); });
+      var nBad = sum(g.orders, function (o) { return o.bad.length; });
+      say((g.committed ? "Stock reserved. " : "Checked only: nothing is reserved yet. ") + pl(nOrd, "order") + ", " + pl(nOpen, "pick line") + " from stock, " + pl(mk, "piece") + " to make" + (nBad ? ", " + pl(nBad, "line") + " not usable (see the production list)." : "."), g.committed ? "ok" : "");
+      act.textContent = "";
+      act.appendChild(sbtn("Reserve stock and make pick lists", "afs8-reserve", reserve, true));
+      if (g.committed) act.lastChild.style.display = "none";
+      act.appendChild(sbtn("Show pick lists with QR", "afs8-b-slips", function () { var h = slips(S.g); if (h == null) return say("Reserve the stock first. A pick list QR is only made when the stock is reserved.", "err"); present("Pick lists", h); }));
+      act.appendChild(sbtn("Show production list", "afs8-b-prod", function () { present("Production list", production(S.g)); }));
+      act.appendChild(sbtn("Show stock summary", "afs8-b-stock", function () { present("Stock summary", "<div class=\"pg\">" + head("Stock summary", S.g, S.g.committed ? "reserved" : "check only") + stock(S.g).html + "</div>"); }));
+      act.appendChild(sbtn("Show invoices", "afs8-b-inv", function () { present("Invoices", invoices(S.g)); }));
+      act.appendChild(sbtn("Show address labels (4 x 6 inch)", "afs8-b-lab", function () { present("Address labels", labels(S.g), "size:100mm 150mm;margin:4mm"); }));
+    }
+    var cwrap = el("div");
+    cwrap.appendChild(sbtn("Check the sheet", "afs8-check", check, true));
+    cwrap.appendChild(sbtn("Download a blank sheet to fill in (CSV)", "afs8-tpl", function () {
+      try {
+        var u = URL.createObjectURL(new Blob([TEMPLATE], { type: "text/csv" })), a = el("a", { href: u, download: "Orders_sheet_template.csv" });
+        D.body.appendChild(a); a.click(); D.body.removeChild(a); setTimeout(function () { URL.revokeObjectURL(u); }, 1000);
+      } catch (e) { say("The sheet could not be saved from this browser.", "err"); }
+    }));
+    [file, text, cwrap, out, act, sbtn("Close", "afs8-close", close)].forEach(function (c) { b.appendChild(c); });
+    D.body.appendChild(box);
+  }
+  setInterval(function () {
+    var body = D.getElementById("nv-body"), have = D.getElementById("afs8-orders-btn"), more = false;
+    try { more = NV.open && NV.grp === "more"; } catch (e) { }
+    if (!manager() || !more) { if (have) have.remove(); return; }
+    if (!body || have) return;
+    var x = el("button", { type: "button", id: "afs8-orders-btn", "class": "settings-btn" }, "Upload orders sheet (CSV or Excel)"); x.onclick = open; body.appendChild(x);
+  }, 1000);
+  window.afs8Orders = { open: open, parseCsv: parseCsv, xlsxRows: xlsxRows, toItems: toItems, digest: digest, present: present, slips: slips, production: production, stock: stock, invoices: invoices, labels: labels };
+})();
+</script>
 </body>
 </html>

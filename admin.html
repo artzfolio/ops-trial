@@ -17138,5 +17138,162 @@ function a94Leave() { clearTimeout(A94.pvT); A94.pvSeq++; a94Revoke(); A94.pv = 
   if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', start); else setTimeout(start, 0);
 })();
 </script>
+<script>
+// v8 onboarding. (1) The owner chooses their own PIN right after the e-mail link, before the phone is paired.
+// (2) "Set up my team" for the signed-in owner/admin: add a staff member, set up a staff phone. Uses existing server functions;
+// the owner PIN function (oms_owner_set_pin_v1) is NEW and may not be switched on yet: then the page says so and goes on.
+// The PIN is typed in a password box, sent once, cleared at once, never stored, never shown, never logged.
+(function () {
+  "use strict";
+  var D = document;
+  var NOSIG = "No internet, or the server did not answer. Check Wi-Fi or mobile data, then try again.";
+  function el(tag, text, css) { var e = D.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; return e; }
+  function weak(p) {
+    if (!/^[0-9]{6}$/.test(p)) return "The PIN must be exactly 6 digits.";
+    if (/^(\d)\1{5}$/.test(p) || p === "123456" || p === "654321" || p === "012345" || p === "000123") return "That PIN is too easy to guess. Choose another.";
+    return "";
+  }
+  var BTN = "display:block;width:100%;min-height:48px;margin:0 0 10px;padding:10px;font-size:16px;font-weight:700;border-radius:10px;border:2px solid #1B4F8A;";
+  function btn(text, main, fn) {
+    var b = el("button", text, BTN + (main ? "background:#1B4F8A;color:#fff;" : "background:#fff;color:#1B4F8A;"));
+    b.type = "button"; b.onclick = fn; return b;
+  }
+  function field(box, label, type, id, extra) {
+    var l = el("label", label, "display:block;font-weight:700;margin-bottom:4px;"); l.htmlFor = id; box.appendChild(l);
+    var i = el("input", "", "display:block;width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #667;border-radius:8px;margin-bottom:12px;background:#fff;color:#111;");
+    i.id = id; i.type = type; i.autocomplete = "off"; i.setAttribute("spellcheck", "false"); i.setAttribute("autocapitalize", "off");
+    if (extra) for (var k in extra) i.setAttribute(k, extra[k]);
+    box.appendChild(i); return i;
+  }
+  function shell(id, title) {
+    var old = D.getElementById(id); if (old) old.remove();
+    var root = el("div", "", "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147482600;overflow:auto;background:#eef2f7;color:#111;font:16px/1.45 Arial,sans-serif;");
+    root.id = id;
+    var body = el("div", "", "max-width:420px;margin:0 auto;padding:20px 16px 40px;box-sizing:border-box;");
+    body.appendChild(el("h1", title, "font-size:21px;margin:0 0 10px;color:#1B4F8A;"));
+    root.appendChild(body); D.body.appendChild(root);
+    return { root: root, body: body };
+  }
+
+  // ---------- (1) owner PIN step inside the pairing ----------
+  // Ask the server first with a PIN it must refuse ("probe"): if the function is missing, the PIN is already chosen, or this
+  // e-mail is not the owner, the owner is not bothered with a PIN screen. Any other answer (or no answer): show the screen.
+  function ownerPin(tok) {
+    return window.afDevPost("/rest/v1/rpc/oms_owner_set_pin_v1", { p_new_pin: "probe" }, tok).then(function (r) {
+      var j = r.json || {}, code = String(j.code || j.error || "") + " " + String(j.message || "");
+      if (r.status === 404 || /PGRST202|could not find the function/i.test(code)) return "missing";
+      if (r.status === 401 || r.status === 403) return "notowner";
+      if (j.error === "ALREADY_SET") return "already";
+      return "";
+    }, function () { return ""; }).then(function (skip) { return skip || pinScreen(tok); });
+  }
+  function pinScreen(tok) {
+    return new Promise(function (resolve) {
+      var s = shell("afs8-pin", "Choose your own PIN"), b = s.body, busy = false;
+      var msg = el("p", "", "min-height:22px;margin:0 0 10px;font-weight:700;color:#8a1c1c;"); msg.id = "afs8-pin-msg"; msg.setAttribute("role", "status");
+      b.appendChild(el("p", "This is the PIN only you will know: 6 digits. You use it with your employee code to sign in. Do not tell anyone. Do not use your phone number or birth date.", "margin:0 0 14px;"));
+      var p1 = field(b, "New PIN (6 digits)", "password", "afs8-pin1", { inputmode: "numeric", maxlength: "6", autocomplete: "new-password" });
+      var p2 = field(b, "Type the same PIN again", "password", "afs8-pin2", { inputmode: "numeric", maxlength: "6", autocomplete: "new-password" });
+      b.appendChild(msg);
+      function say(t, calm) { msg.style.color = calm ? "#1B4F8A" : "#8a1c1c"; msg.textContent = t; }
+      function done(note) { s.root.remove(); resolve(note || ""); }
+      var save = btn("Save my PIN and continue", true, function () {
+        if (busy) return;
+        var a = p1.value, c = p2.value, w = weak(a);
+        if (w) return say(w);
+        if (a !== c) return say("The two PINs are not the same. Type them again.");
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return say(NOSIG);
+        busy = true; say("Saving...", true); p1.value = ""; p2.value = "";
+        window.afDevPost("/rest/v1/rpc/oms_owner_set_pin_v1", { p_new_pin: a }, tok).then(function (r) {
+          busy = false; a = c = "";
+          var j = r.json || {}, code = String(j.code || j.error || ""), text = String(j.message || "");
+          if (r.status === 404 || /PGRST202|could not find the function/i.test(code + " " + text)) { say("Setting your own PIN is not switched on for this company yet. Press Continue. Tell your supplier.", true); save.style.display = "none"; skip.textContent = "Continue"; return; }
+          if (r.status === 401 || r.status === 403) return say("This e-mail is not the owner of the company, so it cannot set a PIN. Press Continue only if you already have a PIN.");
+          if (r.ok && j.ok === true) return done("saved");
+          if (r.ok && j.error === "ALREADY_SET") return done("already");
+          if (r.ok && j.error === "BAD_PIN") return say(j.message || "That PIN is not allowed. Choose another.");
+          if (r.status >= 500) return say("The server has a problem just now. Wait a few minutes, then try again.");
+          say("The PIN was not saved (number " + r.status + "). Try again, or tell your supplier this number.");
+        }, function () { busy = false; a = c = ""; say(NOSIG); });
+      });
+      var skip = btn("Skip: I already have a PIN", false, function () { if (!busy) done("skipped"); });
+      b.appendChild(save); b.appendChild(skip);
+    });
+  }
+  function hookPair() {
+    var orig = window.afDevPairFinish, verify = window.afOwnerVerify;
+    if (typeof orig !== "function" || typeof verify !== "function" || orig.afs8) return;
+    window.afDevPairFinish = function (email, entry) {
+      return verify(email, entry).then(function (r) {
+        if (!r || !r.ok || !r.json || !r.json.access_token) throw new Error((r && r.json && (r.json.message || r.json.msg)) || "That link did not work. It may be old or already used.");
+        var tok = r.json.access_token;
+        return ownerPin(tok).then(function () {
+          // hand the already-checked link token to the page's own pairing code, once
+          window.afOwnerVerify = function () { window.afOwnerVerify = verify; return Promise.resolve({ ok: true, status: 200, json: { access_token: tok } }); };
+          return orig(email, "").then(function (p) { window.afOwnerVerify = verify; return p; }, function (e) { window.afOwnerVerify = verify; throw e; });
+        });
+      });
+    };
+    window.afDevPairFinish.afs8 = true;
+  }
+
+  // ---------- (2) Set up my team ----------
+  var ROLES = [["WAREHOUSE_STAFF", "Warehouse staff"], ["SUPERVISOR", "Supervisor"], ["PRODUCTION", "Production"], ["BILLING_OPERATOR", "Billing"], ["ADMIN", "Admin"]];
+  function admin() { try { var r = String(state.session.role || "").toUpperCase(); return r === "OWNER" || r === "ADMIN"; } catch (e) { return false; } }
+  function team() {
+    if (!admin() || !window.db) return;
+    var s = shell("afs8-team", "Set up my team"), b = s.body, busy = false;
+    var me = ""; try { me = state.session.employee_code; } catch (e) { }
+    b.appendChild(el("p", "Step 1. Add a staff member. They sign in with the code and the PIN you type here. Tell them privately, and ask them to keep it to themselves.", "margin:0 0 12px;"));
+    var code = field(b, "Employee code (3 to 12 letters or digits)", "text", "afs8-code", { maxlength: "12", autocapitalize: "characters" });
+    var name = field(b, "Name", "text", "afs8-name", { maxlength: "40" });
+    var rl = el("label", "Job", "display:block;font-weight:700;margin-bottom:4px;"); rl.htmlFor = "afs8-role"; b.appendChild(rl);
+    var role = el("select", "", "display:block;width:100%;padding:12px;font-size:16px;margin-bottom:12px;border-radius:8px;border:1px solid #667;background:#fff;color:#111;"); role.id = "afs8-role";
+    ROLES.forEach(function (x) { var o = el("option", x[1]); o.value = x[0]; role.appendChild(o); }); b.appendChild(role);
+    var pin = field(b, "Starting PIN for this person (6 digits)", "password", "afs8-spin", { inputmode: "numeric", maxlength: "6", autocomplete: "new-password" });
+    var sec = field(b, "Your admin password (typed once, not kept)", "password", "afs8-secret", { autocomplete: "off" });
+    var out = el("p", "", "min-height:22px;margin:0 0 10px;font-weight:700;color:#8a1c1c;white-space:pre-wrap;"); out.id = "afs8-team-msg"; out.setAttribute("role", "status");
+    function say(t, calm) { out.style.color = calm ? "#1B6B2F" : "#8a1c1c"; out.textContent = t; }
+    b.appendChild(btn("Add this person", true, function () {
+      if (busy) return;
+      var c = code.value.trim().toUpperCase(), n = name.value.trim(), p = pin.value, k = sec.value;
+      if (!/^[A-Z0-9]{3,12}$/.test(c)) return say("The code must be 3 to 12 letters or digits, no spaces.");
+      if (!n) return say("Type the person's name.");
+      var w = weak(p); if (w) return say(w);
+      if (!k) return say("Type your admin password.");
+      busy = true; say("Saving...", true);
+      var args = { p_admin_secret: k, p_employee_code: c, p_display_name: n, p_role: role.value, p_initial_pin: p, p_caller_employee_code: me };
+      pin.value = ""; sec.value = ""; k = p = "";
+      Promise.resolve(window.db.rpc("oms_admin_add_employee", args)).then(function (r) {
+        busy = false; args = null;
+        if (r.error) {
+          var m = String(r.error.message || "");
+          if (r.error.code === "28000" || /invalid admin secret/i.test(m)) return say("The admin password is not right. Nothing was saved.");
+          if (r.error.code === "23505" || /duplicate|unique/i.test(m)) return say("That code is already used. Choose another code.");
+          return say("Not saved: " + (m || "the server refused") + ".");
+        }
+        say("Added " + n + ". They sign in with code " + c + " and the PIN you typed.", true); code.value = ""; name.value = "";
+      }, function () { busy = false; args = null; say(NOSIG); });
+    }));
+    b.appendChild(out);
+    b.appendChild(el("p", "Step 2. Set up a staff phone. Two ways: (a) the staff member opens this web address on their phone and follows the screen; or (b) press the button below to show a square code (QR) that their phone scans.", "margin:14px 0 12px;"));
+    b.appendChild(btn("Show a QR for a staff phone", false, function () {
+      if (typeof window.af44Open === "function") { s.root.remove(); window.af44Open(); } else say("This screen is not available here. Use way (a).");
+    }));
+    b.appendChild(el("p", "Step 3. On the phone, open the browser menu and choose Add to Home Screen. The app then opens full screen like any other app.", "margin:14px 0 12px;"));
+    b.appendChild(btn("Close", false, function () { s.root.remove(); }));
+  }
+  setInterval(function () {
+    var body = D.getElementById("nv-body"), have = D.getElementById("afs8-team-btn"), more = false;
+    try { more = NV.open && NV.grp === "more"; } catch (e) { }
+    if (!admin() || !more) { if (have) have.remove(); return; }
+    if (!body || have) return;
+    var b = el("button", "Set up my team (staff and phones)"); b.type = "button"; b.id = "afs8-team-btn"; b.className = "settings-btn"; b.onclick = team;
+    body.appendChild(b);
+  }, 1000);
+  hookPair();
+  window.afs8Setup = { ownerPin: ownerPin, team: team, weak: weak };
+})();
+</script>
 </body>
 </html>
