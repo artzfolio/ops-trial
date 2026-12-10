@@ -63,7 +63,7 @@ $("check").onclick = async function () {
 };
 async function load() {
   var r = await call("/rest/v1/rpc/billing_plans_v1");
-  if (!r.ok || !r.json.plans) { TOK = ""; return say("Could not load the plans for this sign-in."); }
+  if (!r.ok || !r.json.plans) { TOK = ""; return say(r.json.code === "42501" ? "This page is only for the company owner or an administrator. Your sign-in cannot see plans or make payments. Please ask them." : "Could not load the plans for this sign-in."); }
   $("signin").hidden = true; $("signed").hidden = false;
   $("banner").innerHTML = r.json.live ? '<div class="live">LIVE payments are ON. Real money will be taken.</div>' : '<div class="test">TEST MODE. No real money is taken.</div>';
   var card = function (p) {

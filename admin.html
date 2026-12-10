@@ -17178,12 +17178,14 @@ function a94Leave() { clearTimeout(A94.pvT); A94.pvSeq++; a94Revoke(); A94.pv = 
   // ---------- (1) owner PIN step inside the pairing ----------
   // Ask the server first with a PIN it must refuse ("probe"): if the function is missing, the PIN is already chosen, or this
   // e-mail is not the owner, the owner is not bothered with a PIN screen. Any other answer (or no answer): show the screen.
+  var pinPending = false;
   function ownerPin(tok) {
     return window.afDevPost("/rest/v1/rpc/oms_owner_set_pin_v1", { p_new_pin: "probe" }, tok).then(function (r) {
       var j = r.json || {}, code = String(j.code || j.error || "") + " " + String(j.message || "");
       if (r.status === 404 || /PGRST202|could not find the function/i.test(code)) return "missing";
       if (r.status === 401 || r.status === 403) return "notowner";
       if (j.error === "ALREADY_SET") return "already";
+      pinPending = j.error === "BAD_PIN";
       return "";
     }, function () { return ""; }).then(function (skip) { return skip || pinScreen(tok); });
   }
@@ -17208,6 +17210,7 @@ function a94Leave() { clearTimeout(A94.pvT); A94.pvSeq++; a94Revoke(); A94.pv = 
           busy = false; a = c = "";
           var j = r.json || {}, code = String(j.code || j.error || ""), text = String(j.message || "");
           if (r.status === 404 || /PGRST202|could not find the function/i.test(code + " " + text)) { say("Setting your own PIN is not switched on for this company yet. Press Continue. Tell your supplier.", true); save.style.display = "none"; skip.textContent = "Continue"; return; }
+          if (pinPending && r.status === 401) return say("Your sign-in has run out. Close this page and ask for a new e-mail.");
           if (r.status === 401 || r.status === 403) return say("This e-mail is not the owner of the company, so it cannot set a PIN. Press Continue only if you already have a PIN.");
           if (r.ok && j.ok === true) return done("saved");
           if (r.ok && j.error === "ALREADY_SET") return done("already");
@@ -17217,7 +17220,7 @@ function a94Leave() { clearTimeout(A94.pvT); A94.pvSeq++; a94Revoke(); A94.pv = 
         }, function () { busy = false; a = c = ""; say(NOSIG); });
       });
       var skip = btn("Skip: I already have a PIN", false, function () { if (!busy) done("skipped"); });
-      b.appendChild(save); b.appendChild(skip);
+      b.appendChild(save); if (!pinPending) b.appendChild(skip);
     });
   }
   function hookPair() {
