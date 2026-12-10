@@ -17030,7 +17030,7 @@ function a94Leave() { clearTimeout(A94.pvT); A94.pvSeq++; a94Revoke(); A94.pv = 
     } else if (step === 'staff') {
       line('Use this if the office shows you a square code (QR) on their screen.');
       var n = ''; try { n = afDevHint(); } catch (e) {}
-      steps(['Tell the office this number: ' + n, 'The office opens Admin, then "Phones and PCs", and makes a QR for that number.', 'Press "Scan the office QR" below and point the camera at it.']);
+      steps(['Tell the office this number: ' + n, 'The owner opens More, then "Set up my team (staff and phones)", then "Show a QR for a staff phone", and types that number.', 'Press "Scan the office QR" below and point the camera at it.']);
       button('Scan the office QR', true, function () { var box = window.af44Open(); if (box && box.card) { var all = box.card.querySelectorAll('button'); for (var k = 0; k < all.length; k++) if (all[k].textContent === 'Scan the office QR') { all[k].click(); break; } } });
       note();
       button('Back', false, function () { go('email'); });
@@ -17227,7 +17227,7 @@ function a94Leave() { clearTimeout(A94.pvT); A94.pvSeq++; a94Revoke(); A94.pv = 
       return verify(email, entry).then(function (r) {
         if (!r || !r.ok || !r.json || !r.json.access_token) throw new Error((r && r.json && (r.json.message || r.json.msg)) || "That link did not work. It may be old or already used.");
         var tok = r.json.access_token;
-        return ownerPin(tok).then(function () {
+        return ownerPin(tok).then(function () { return window.afs11Pw(tok); }).then(function () {
           // hand the already-checked link token to the page's own pairing code, once
           window.afOwnerVerify = function () { window.afOwnerVerify = verify; return Promise.resolve({ ok: true, status: 200, json: { access_token: tok } }); };
           return orig(email, "").then(function (p) { window.afOwnerVerify = verify; return p; }, function (e) { window.afOwnerVerify = verify; throw e; });
@@ -17293,6 +17293,60 @@ function a94Leave() { clearTimeout(A94.pvT); A94.pvSeq++; a94Revoke(); A94.pv = 
   }, 1000);
   hookPair();
   window.afs8Setup = { ownerPin: ownerPin, team: team, weak: weak };
+})();
+</script>
+<script>
+// v11: second half of the one-time owner set-up. The server already has oms_owner_first_setup_v1(pin, admin_password); no screen
+// called it, so no admin password could exist. Shown only when the server answers that the password is the one thing still missing
+// (a call with both values empty changes nothing). The password is typed here, sent once, cleared at once, never stored or logged.
+(function () {
+  "use strict";
+  var D = document, URL_ = "/rest/v1/rpc/oms_owner_first_setup_v1";
+  var NOSIG = "No internet, or the server did not answer. Check Wi-Fi or mobile data, then try again.";
+  function el(tag, text, css) { var e = D.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; return e; }
+  function screen(tok) {
+    return new Promise(function (resolve) {
+      var root = el("div", "", "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147482600;overflow:auto;background:#eef2f7;color:#111;font:16px/1.45 Arial,sans-serif;");
+      root.id = "afs11-pw";
+      var b = el("div", "", "max-width:420px;margin:0 auto;padding:20px 16px 40px;box-sizing:border-box;"), busy = false;
+      b.appendChild(el("h1", "Choose your admin password", "font-size:21px;margin:0 0 10px;color:#1B4F8A;"));
+      b.appendChild(el("p", "You type it when you add staff, reset a staff PIN or unblock a phone. At least 14 characters; a short sentence works well. Keep it to yourself. It is not your PIN.", "margin:0 0 14px;"));
+      function field(label, id) {
+        var l = el("label", label, "display:block;font-weight:700;margin-bottom:4px;"); l.htmlFor = id; b.appendChild(l);
+        var i = el("input", "", "display:block;width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #667;border-radius:8px;margin-bottom:12px;background:#fff;color:#111;");
+        i.id = id; i.type = "password"; i.autocomplete = "new-password"; i.setAttribute("spellcheck", "false"); i.setAttribute("autocapitalize", "off"); b.appendChild(i); return i;
+      }
+      var p1 = field("Admin password (14 or more characters)", "afs11-pw1"), p2 = field("Type the same password again", "afs11-pw2");
+      var msg = el("p", "", "min-height:22px;margin:0 0 10px;font-weight:700;color:#8a1c1c;"); msg.id = "afs11-msg"; msg.setAttribute("role", "status"); b.appendChild(msg);
+      function say(t, calm) { msg.style.color = calm ? "#1B4F8A" : "#8a1c1c"; msg.textContent = t; }
+      function done() { root.remove(); resolve(); }
+      function btn(text, main, fn) {
+        var x = el("button", text, "display:block;width:100%;min-height:48px;margin:0 0 10px;padding:10px;font-size:16px;font-weight:700;border-radius:10px;border:2px solid #1B4F8A;" + (main ? "background:#1B4F8A;color:#fff;" : "background:#fff;color:#1B4F8A;"));
+        x.type = "button"; x.onclick = fn; b.appendChild(x);
+      }
+      btn("Save my admin password and continue", true, function () {
+        if (busy) return;
+        var a = p1.value;
+        if (a.length < 14) return say("The admin password needs 14 or more characters.");
+        if (a !== p2.value) return say("The two passwords are not the same. Type them again.");
+        busy = true; say("Saving...", true); p1.value = ""; p2.value = "";
+        window.afDevPost(URL_, { p_new_pin: null, p_admin_password: a }, tok).then(function (r) {
+          busy = false; a = "";
+          var j = r.json || {};
+          if (r.ok && (j.admin_password_set === true || j.error === "NOT_PENDING")) return done();
+          if (r.ok && j.message) return say(j.message);
+          say("The password was not saved (number " + r.status + "). Try again, or tell your supplier this number.");
+        }, function () { busy = false; a = ""; say(NOSIG); });
+      });
+      btn("Skip for now (you cannot add staff until this is done)", false, function () { if (!busy) done(); });
+      root.appendChild(b); D.body.appendChild(root);
+    });
+  }
+  window.afs11Pw = function (tok) {
+    return window.afDevPost(URL_, { p_new_pin: null, p_admin_password: null }, tok).then(function (r) {
+      return r.json && r.json.error === "PASSWORD_RULE" ? screen(tok) : null;
+    }, function () { return null; });
+  };
 })();
 </script>
 </body>
