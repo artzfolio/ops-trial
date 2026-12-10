@@ -22126,8 +22126,9 @@ html:not(.s45-ord-open) .s45-open, html.s45-ord-open .s45-shut { display: none; 
         window.afDevPost("/rest/v1/rpc/oms_owner_set_pin_v1", { p_new_pin: a }, tok).then(function (r) {
           busy = false; a = c = "";
           var j = r.json || {}, code = String(j.code || j.error || ""), text = String(j.message || "");
-          if (r.status === 404 || /PGRST202|could not find the function/i.test(code + " " + text)) { say("Setting your own PIN is not switched on for this company yet. Press Continue. Tell your supplier.", true); save.style.display = "none"; skip.textContent = "Continue"; return; }
+          if (r.status === 404 || /PGRST202|could not find the function/i.test(code + " " + text)) { say("Setting your own PIN is not switched on for this company yet. Press Continue. Tell your supplier.", true); save.style.display = "none"; skip.textContent = "Continue"; b.appendChild(skip); return; }
           if (pinPending && r.status === 401) return say("Your sign-in has run out. Close this page and ask for a new e-mail.");
+          if (r.status === 401 || r.status === 403) b.appendChild(skip);
           if (r.status === 401 || r.status === 403) return say("This e-mail is not the owner of the company, so it cannot set a PIN. Press Continue only if you already have a PIN.");
           if (r.ok && j.ok === true) return done("saved");
           if (r.ok && j.error === "ALREADY_SET") return done("already");
@@ -22137,7 +22138,7 @@ html:not(.s45-ord-open) .s45-open, html.s45-ord-open .s45-shut { display: none; 
         }, function () { busy = false; a = c = ""; say(NOSIG); });
       });
       var skip = btn("Skip: I already have a PIN", false, function () { if (!busy) done("skipped"); });
-      b.appendChild(save); if (!pinPending) b.appendChild(skip);
+      b.appendChild(save);
     });
   }
   function hookPair() {
@@ -22379,7 +22380,7 @@ html:not(.s45-ord-open) .s45-open, html.s45-ord-open .s45-shut { display: none; 
     "#afs8-sheet .qrc svg{display:block;width:28mm;height:28mm}#afs8-sheet .big{font-size:18px;font-weight:700;text-align:center}" +
     "#afs8-sheet .pg{padding-bottom:12px;margin-bottom:12px;border-bottom:2px dashed #99a}#afs8-sheet .warn{color:#8a1c1c;font-weight:700}" +
     "#afs8-sheet .lab{border:2px solid #111;padding:8px;box-sizing:border-box;width:100%;max-width:100mm;min-height:148mm;margin:0 auto 12px;overflow:hidden}" +
-    "@media print{html,body{height:auto!important;overflow:visible!important;background:#fff!important}body>*:not(#afs8-sheet){display:none!important}#afs8-sheet{position:static!important;overflow:visible!important}#afs8-sheet .bar{display:none!important}" +
+    "@media print{html,body{height:auto!important;overflow:visible!important;background:#fff!important}html body>*:not(#afs8-sheet):not(#afs8-none){display:none!important}#afs8-sheet{position:static!important;overflow:visible!important}#afs8-sheet .bar{display:none!important}" +
     "#afs8-sheet .pg{page-break-after:always;border-bottom:0}#afs8-sheet .lab{page-break-after:always;border:1px solid #000;margin:0;width:100mm;max-width:none}#afs8-sheet td,#afs8-sheet th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}";
   function present(title, html, pageCss) {
     var old = D.getElementById("afs8-sheet"); if (old) old.remove();
