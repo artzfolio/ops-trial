@@ -5,6 +5,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://jxgkbjrlfszlehdclkkw.supabase.co wss://jxgkbjrlfszlehdclkkw.supabase.co https://script.google.com https://script.googleusercontent.com; media-src 'self' blob: data:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <style id="fb-guard-css">html.fb-framed body{display:none!important}</style>
+<script>(function(){var f=window.fetch;if(!f)return;window.fetch=function(u){return f.apply(this,arguments).then(function(r){
+if((r.status!==401&&r.status!==403)||String((u&&u.url)||u).indexOf('/rest/v1/')<0)return r;
+return r.clone().json().then(function(j){if(!j||j.code!=='42501'||!/^permission denied/i.test(j.message||''))return r;j.message='This is not switched on for your account yet.';
+return new Response(JSON.stringify(j),{status:r.status,statusText:r.statusText,headers:r.headers})},function(){return r})})}})();</script>
+<script>function afsMod(k){try{for(var i=0;i<localStorage.length;i++){var n=localStorage.key(i);if(n.indexOf('ui1_cfg:')===0){var m=JSON.parse(localStorage.getItem(n)).ui_modules;if(m&&m[k]===true)return true}}}catch(e){}return false}
+['labels'].forEach(function(k){if(afsMod(k))document.documentElement.classList.add('afs-'+k)});</script>
 <script>
 // Owner sign-in: the e-mail may hold a code or a link. Runs first in <head>, before the database library reads the address.
 // Nothing here is logged or saved: an opened link is held in memory only.
@@ -4574,7 +4580,9 @@ body.a90-lean .perm-row:has(#add-emp-perm-customers),body.a90-lean .perm-row:has
       <p class="a89-note e2-keep">A courier can be booked only for an order whose every line is scanned. Every switch starts OFF; switching one on is the owner's decision. Your PIN is asked for each step and is not kept.</p>
     </div>
     
-    <div class="page" id="page-a95con">
+    <div class="page" id="page-a95off"><div class="page-header"><div><div class="page-title">Shops and couriers</div></div></div>
+<div class="a89-card"><h3>Not switched on yet</h3><p>Connections to Amazon, Shopify and Shiprocket are not switched on. Each one needs your own account and keys with that company. Ask your supplier when you want one.</p></div></div>
+<div class="page" id="page-a95con">
       <div class="page-header"><div><div class="page-title">Connections</div></div><button type="button" class="btn btn-primary" id="a95-load">Show</button></div>
       <div id="a95-msg" class="result-msg e2-keep"></div>
       <div id="a95-body" class="e2-keep"></div>
@@ -11309,7 +11317,7 @@ var SYSCHECK = [
       return db.rpc('oms_bootstrap_first_admin', { p_employee_code: '__SYSTEM_CHECK__', p_display_name: 'check', p_pin: '0000' })
         .then(function (r) {
           var e = r.error;
-          if (e && /permission denied for function/i.test(String(e.message || ''))) return { ok: true, detail: 'Closed. The public key cannot run it.' };
+          if (e && (e.code === '42501' || /permission denied for function/i.test(String(e.message || '')))) return { ok: true, detail: 'Closed. The public key cannot run it.' };
           if (e && !e.code) throw e;    
           return { ok: false, detail: 'Open: the public key can still run the first-account setup. Ask Claude to close it.' };
         });
@@ -15015,9 +15023,9 @@ try { r41BindMenus(); } catch (e0) {}
 
 
 (function () {
-  var OFF_MSG = 'Password reset by email is not switched on yet - ask the owner.';
+  var OFF_MSG = 'Password reset by e-mail is not switched on yet. Ask your supplier to reset it.';
   var HIDE = /[?&]fp=off(&|$)/.test(String((typeof location !== 'undefined' && location.search) || ''));
-  var st = { off: false };
+  var st = { off: true };
   window.FP_STATE = st;
   function $(i) { return document.getElementById(i); }
   function say(id, t, good) { var e = $(id); if (e) { e.textContent = t; e.style.color = good ? '#15803d' : ''; } }
@@ -15143,7 +15151,8 @@ var A89_IA = [
     { id: 'security', label: 'Passwords and sign-in', page: 'settings', part: 'security', desc: 'The Admin Password, the Supervisor Password and the recovery email for a forgotten Admin Password.' },
     { id: 'modules', label: 'Modules', page: 'a89modules', desc: 'Which parts of the phone app your team uses, and for how many people.' } ] }
 ];
-A89_IA = A89_IA.filter(function (s) { return ['ceo', 'buying', 'integrations'].indexOf(s.id) < 0; });
+A89_IA = A89_IA.filter(function (s) { return s.id !== 'ceo' && s.id !== 'buying' && (s.id !== 'labels' || afsMod('labels')); });
+A89_IA.forEach(function (s) { if (s.id === 'integrations') s.tabs = [{ id: 'off', label: 'Not switched on', page: 'a95off', desc: 'Amazon, Shopify and Shiprocket need your own accounts. Not switched on yet.' }]; });
 A89_IA.forEach(function (s) { s.tabs = s.tabs.filter(function (t) { return !(s.id === 'team' && t.id === 'roles'); }); });
 var A89_LEAVES = {}, A89_LIST = [];
 (function () {
@@ -15182,7 +15191,7 @@ function a89LeafForPage(name) {
 }
 function a89Go(id) {
   var lf = a89Resolve(id); if (!lf) return;
-  if (['ceo', 'buying', 'integrations'].indexOf(lf.sid) >= 0) return;
+  if (lf.sid === 'ceo' || lf.sid === 'buying') return;
   if (lf.sid === 'company' && a89IsSup()) return;
   if (lf.sid === 'ceo' && a89IsSup()) return;    
   if (lf.sid === 'ceo' && typeof a90IsClient === 'function' && a90IsClient()) return;    
@@ -15273,7 +15282,7 @@ var A89_MODS_ALL = [
   { k: 'analytics', t: 'Sales and forecast reports', d: 'Sales, stock, forecast and production views in the phone app.' },
   { k: 'label_review', t: 'Needs your help (labels)', d: 'Label products the app could not add by itself.' }
 ];
-var A89_MODS = A89_MODS_ALL.filter(function (m) { return ['raw_materials', 'customers', 'production'].indexOf(m.k) < 0; });
+var A89_MODS = A89_MODS_ALL.filter(function (m) { return m.k !== 'customers' && (m.k !== 'raw_materials' || afsMod('rm')) && (m.k !== 'production' || afsMod('prd')); });
 function a89ModCount(list, key) {
   var n = 0;
   (list || []).forEach(function (e) {
@@ -16909,11 +16918,11 @@ function a94Init() {
 }
 function a94Leave() { clearTimeout(A94.pvT); A94.pvSeq++; a94Revoke(); A94.pv = null; A94.today = null; A94.ask = false; }
 </script>
-<style id="client-scope">[onclick="a89Go('ceo')"],[onclick="a89Go('buying')"],[onclick="a89Go('integrations')"],[onclick="a89Go('labels')"],#fp-wrap{display:none !important}</style>
-<style id="client-pages">#page-a89ceo,#page-a90rm,#page-a92shop,#page-a92ship,#page-a93amz,#page-a95con,#page-a94lbl{display:none !important}</style>
+<style id="client-scope">[onclick="a89Go('ceo')"],[onclick="a89Go('buying')"],html:not(.afs-labels) [onclick="a89Go('labels')"],#fp-email-card{display:none !important}</style>
+<style id="client-pages">#page-a89ceo,#page-a90rm,#page-a92shop,#page-a92ship,#page-a93amz,#page-a95con,html:not(.afs-labels) #page-a94lbl{display:none !important}</style>
 <script id="client-guard">
 (function () {
-  var HIDDEN = ['a89ceo', 'a90rm', 'rmctl', 'a92shop', 'a92ship', 'a93amz', 'a95con', 'a94lbl'], open = window.switchPage;
+  var HIDDEN = ['a89ceo', 'a90rm', 'rmctl', 'a92shop', 'a92ship', 'a93amz', 'a95con', 'a94lbl'].filter(function (n) { return !(n === 'a94lbl' && afsMod('labels')); }), open = window.switchPage;
   window.switchPage = function (name) { if (HIDDEN.indexOf(String(name)) >= 0) return; return open.apply(this, arguments); };
 })();
 </script>
