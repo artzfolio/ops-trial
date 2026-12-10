@@ -4852,7 +4852,7 @@ function afDevRefusedEarly(body) { return /AF_DEVICE_REVOKED|PGRST30[0-3]|role [
 function afDevOff() { var s = afDevRead(); if (s && !s.off) { s.off = true; afDevWrite(s); } }
 function afDevFetch(input, init) {
     var url = String((input && input.url) || input || '');
-    if (url.indexOf(DB_URL + '/rest/v1/') !== 0) return fetch(input, init);
+    if (url.indexOf(DB_URL + '/rest/v1/') !== 0 && url !== DB_URL + '/functions/v1/label-studio-v2') return fetch(input, init);
     return afDevToken().then(function (tok) {
         if (!tok) return fetch(input, init);
         var h = new Headers((init && init.headers) || (input && input.headers) || {});
@@ -16654,7 +16654,7 @@ function a94TokOk() { return !!(A94.tok && A94.exp > Date.now() + 15000); }
 function a94Fetch(payload, tok) {
   var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null, to = setTimeout(function () { try { if (ctl) ctl.abort(); } catch (e) {} }, 90000);
   var hd = { 'content-type': 'application/json', 'apikey': DB_ANON_KEY }; if (tok) hd['x-studio-token'] = tok;
-  return fetch(DB_URL + A94_DOOR, { method: 'POST', headers: hd, body: JSON.stringify(payload), signal: ctl ? ctl.signal : undefined }).then(function (r) {
+  return afDevFetch(DB_URL + A94_DOOR, { method: 'POST', headers: hd, body: JSON.stringify(payload), signal: ctl ? ctl.signal : undefined }).then(function (r) {
     var ct = String((r.headers && r.headers.get && r.headers.get('content-type')) || '');
     if (/application[/]zip/i.test(ct)) return r.arrayBuffer().then(function (b) { clearTimeout(to); return { ok: true, zip: b }; }, function () { clearTimeout(to); return { ok: false, error: 'OFFLINE' }; });
     return r.json().then(function (j) { clearTimeout(to); return (j && typeof j === 'object') ? j : { ok: false, error: 'SERVICE_UNAVAILABLE' }; }, function () { clearTimeout(to); return { ok: false, error: 'SERVICE_UNAVAILABLE' }; });
