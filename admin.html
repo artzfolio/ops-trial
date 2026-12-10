@@ -17178,16 +17178,29 @@ function a94Leave() { clearTimeout(A94.pvT); A94.pvSeq++; a94Revoke(); A94.pv = 
   // ---------- (1) owner PIN step inside the pairing ----------
   // Ask the server first with a PIN it must refuse ("probe"): if the function is missing, the PIN is already chosen, or this
   // e-mail is not the owner, the owner is not bothered with a PIN screen. Any other answer (or no answer): show the screen.
-  var pinPending = false;
+  function ownerState(tok) {
+    return window.afDevPost("/rest/v1/rpc/oms_owner_first_setup_v1", { p_new_pin: null, p_admin_password: null }, tok).then(function (r) {
+      var j = r.json || {};
+      if (r.ok && (j.error === "NOT_PENDING" || (j.pin_set === true && j.admin_password_set === true))) return { s: "done" };
+      if (r.ok && j.error === "PIN_RULE") return { s: "pin" };
+      if (r.ok && j.error === "PASSWORD_RULE") return { s: "pw" };
+      if (r.status === 401 || j.error === "SIGN_IN") return { s: "err", t: "Your sign-in has run out. Close this page and ask for a new e-mail." };
+      if (r.status >= 500) return { s: "err", t: "The server has a problem just now. Wait a few minutes, then try again." };
+      return { s: "err", t: "Your set-up could not be checked (number " + r.status + "). Try again, or tell your supplier this number." };
+    }, function () { return { s: "err", t: NOSIG }; });
+  }
+  function retryScreen(text) {
+    return new Promise(function (resolve) {
+      var s = shell("afs15-retry", "Set-up is not finished"), m = el("p", text, "margin:0 0 14px;font-weight:700;color:#8a1c1c;");
+      m.setAttribute("role", "status"); s.body.appendChild(m);
+      s.body.appendChild(btn("Try again", true, function () { s.root.remove(); resolve(); }));
+    });
+  }
   function ownerPin(tok) {
-    return window.afDevPost("/rest/v1/rpc/oms_owner_set_pin_v1", { p_new_pin: "probe" }, tok).then(function (r) {
-      var j = r.json || {}, code = String(j.code || j.error || "") + " " + String(j.message || "");
-      if (r.status === 404 || /PGRST202|could not find the function/i.test(code)) return "missing";
-      if (r.status === 401 || r.status === 403) return "notowner";
-      if (j.error === "ALREADY_SET") return "already";
-      pinPending = j.error === "BAD_PIN";
-      return "";
-    }, function () { return ""; }).then(function (skip) { return skip || pinScreen(tok); });
+    return ownerState(tok).then(function (x) {
+      if (x.s === "done") return null;
+      return (x.s === "pin" ? pinScreen(tok) : x.s === "pw" ? window.afs11Pw(tok) : retryScreen(x.t)).then(function () { return ownerPin(tok); });
+    });
   }
   function pinScreen(tok) {
     return new Promise(function (resolve) {
@@ -17209,9 +17222,6 @@ function a94Leave() { clearTimeout(A94.pvT); A94.pvSeq++; a94Revoke(); A94.pv = 
         window.afDevPost("/rest/v1/rpc/oms_owner_set_pin_v1", { p_new_pin: a }, tok).then(function (r) {
           busy = false; a = c = "";
           var j = r.json || {}, code = String(j.code || j.error || ""), text = String(j.message || "");
-          if (r.status === 404 || /PGRST202|could not find the function/i.test(code + " " + text)) { say("Setting your own PIN is not switched on for this company yet. Press Continue. Tell your supplier.", true); save.style.display = "none"; skip.textContent = "Continue"; return; }
-          if (pinPending && r.status === 401) return say("Your sign-in has run out. Close this page and ask for a new e-mail.");
-          if (r.status === 401 || r.status === 403) return say("This e-mail is not the owner of the company, so it cannot set a PIN. Press Continue only if you already have a PIN.");
           if (r.ok && j.ok === true) return done("saved");
           if (r.ok && j.error === "ALREADY_SET") return done("already");
           if (r.ok && j.error === "BAD_PIN") return say(j.message || "That PIN is not allowed. Choose another.");
@@ -17219,8 +17229,7 @@ function a94Leave() { clearTimeout(A94.pvT); A94.pvSeq++; a94Revoke(); A94.pv = 
           say("The PIN was not saved (number " + r.status + "). Try again, or tell your supplier this number.");
         }, function () { busy = false; a = c = ""; say(NOSIG); });
       });
-      var skip = btn("Skip: I already have a PIN", false, function () { if (!busy) done("skipped"); });
-      b.appendChild(save); if (!pinPending) b.appendChild(skip);
+      b.appendChild(save);
     });
   }
   function hookPair() {
@@ -17230,7 +17239,7 @@ function a94Leave() { clearTimeout(A94.pvT); A94.pvSeq++; a94Revoke(); A94.pv = 
       return verify(email, entry).then(function (r) {
         if (!r || !r.ok || !r.json || !r.json.access_token) throw new Error((r && r.json && (r.json.message || r.json.msg)) || "That link did not work. It may be old or already used.");
         var tok = r.json.access_token;
-        return ownerPin(tok).then(function () { return window.afs11Pw(tok); }).then(function () {
+        return ownerPin(tok).then(function () {
           // hand the already-checked link token to the page's own pairing code, once
           window.afOwnerVerify = function () { window.afOwnerVerify = verify; return Promise.resolve({ ok: true, status: 200, json: { access_token: tok } }); };
           return orig(email, "").then(function (p) { window.afOwnerVerify = verify; return p; }, function (e) { window.afOwnerVerify = verify; throw e; });
@@ -17341,15 +17350,10 @@ function a94Leave() { clearTimeout(A94.pvT); A94.pvSeq++; a94Revoke(); A94.pv = 
           say("The password was not saved (number " + r.status + "). Try again, or tell your supplier this number.");
         }, function () { busy = false; a = ""; say(NOSIG); });
       });
-      btn("Skip for now (you cannot add staff until this is done)", false, function () { if (!busy) done(); });
       root.appendChild(b); D.body.appendChild(root);
     });
   }
-  window.afs11Pw = function (tok) {
-    return window.afDevPost(URL_, { p_new_pin: null, p_admin_password: null }, tok).then(function (r) {
-      return r.json && r.json.error === "PASSWORD_RULE" ? screen(tok) : null;
-    }, function () { return null; });
-  };
+  window.afs11Pw = screen;
 })();
 </script>
 </body>
