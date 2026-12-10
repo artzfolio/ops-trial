@@ -4508,9 +4508,9 @@ body.a90-lean .perm-row:has(#add-emp-perm-customers),body.a90-lean .perm-row:has
       <div style="margin-top:8px;"><input type="text" id="a45-code" maxlength="10" placeholder="Site code" style="text-transform:uppercase"> <button type="button" class="btn btn-primary" data-a45="save">Add as ours (PIN)</button> <button type="button" class="btn" data-a45="savenot">Mark as not ours (PIN)</button> <button type="button" class="btn" data-a45="remove">Remove (PIN)</button></div>
       <h3>Seller / partner accounts</h3><div style="overflow-x:auto"><table><thead><tr><th>Name</th><th>Seller name on label</th><th>Channel code</th><th>Prefix</th><th>Words on invoice</th><th>On/Off</th><th></th></tr></thead><tbody id="a45-sellers"></tbody></table></div>
       <div style="margin-top:8px;"><input type="hidden" id="a45-id"><input type="text" id="a45-name" maxlength="80" placeholder="Name"> <input type="text" id="a45-label_seller" maxlength="80" placeholder="Seller name on label"> <input type="text" id="a45-channel_code" maxlength="20" placeholder="Channel code"> <input type="text" id="a45-prefix" maxlength="6" placeholder="Prefix"> <input type="text" id="a45-invoice_words" maxlength="300" placeholder="Words on invoice, comma between"> <label><input type="checkbox" id="a45-active"> On</label> <button type="button" class="btn btn-primary" data-a45="seller">Save account (PIN)</button> <button type="button" class="btn" data-a45="new">Clear boxes</button></div>
-      <h3>AOMS read code</h3><p class="hint-text">The AOMS tool needs this code to read the lists above. Owner or Admin only.</p><div class="hint-text" id="a45-codestate"></div>
+      <div hidden><h3>AOMS read code</h3><p class="hint-text">The AOMS tool needs this code to read the lists above. Owner or Admin only.</p><div class="hint-text" id="a45-codestate"></div>
       <button type="button" class="btn btn-primary" data-a45="newcode">Make a new read code (PIN)</button>
-      <div id="a45-newcode-wrap" hidden><input type="text" id="a45-newcode" readonly autocomplete="off" style="width:100%;max-width:520px" onfocus="this.select()"> <button type="button" class="btn" data-a45="hidecode">I have copied it</button></div></div>
+      <div id="a45-newcode-wrap" hidden><input type="text" id="a45-newcode" readonly autocomplete="off" style="width:100%;max-width:520px" onfocus="this.select()"> <button type="button" class="btn" data-a45="hidecode">I have copied it</button></div></div></div>
     </div>
     <div class="page" id="page-a99pair">
       <div class="page-header"><div><div class="page-title">Phones and PCs</div><div class="page-sub">Pair a phone or PC from this office PC, or remove a pairing.</div></div></div>
@@ -6483,7 +6483,7 @@ function switchPage(name) {
   document.querySelectorAll('.page').forEach(function (p) { p.classList.remove('active'); });
   document.querySelectorAll('.nav-item').forEach(function (n) { n.classList.remove('active'); });
   document.getElementById('page-' + name).classList.add('active');
-  document.querySelector('.nav-item[data-page="' + name + '"]').classList.add('active');
+  var ni = document.querySelector('.nav-item[data-page="' + name + '"]'); if (ni) ni.classList.add('active');
 
    
    
