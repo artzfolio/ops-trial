@@ -22794,5 +22794,41 @@ window.AFS10_ABSENT=["cc_home_v1", "cc_thread_v1", "oms_bootstrap_first_admin", 
   };
 })();
 </script>
+<script>
+// Plan messages only: the database decides every limit. A failed or missing call shows nothing and changes nothing.
+(function () {
+  var D = document, use = null, at = 0;
+  function num(n) { return Number(n).toLocaleString("en-IN"); }
+  function text() {
+    if (!use || !use.orders_limit) return "";
+    var n = use.orders_used, l = use.orders_limit;
+    if (n > l) return "You have passed " + num(l) + " orders this month. Your work continues. Please ask us about a bigger plan.";
+    return n >= 0.8 * l ? "You have used " + num(n) + " of " + num(l) + " orders this month. Nothing stops." : "";
+  }
+  function admin() { try { var r = String(state.session.role || "").toUpperCase(); return r === "OWNER" || r === "ADMIN"; } catch (e) { return false; } }
+  setInterval(function () {
+    var hosts = [D.getElementById("pick-tab"), D.querySelector("#afs8-orders > div")].filter(Boolean);
+    // 30 s on the upload screen (the count moves there), 5 minutes elsewhere
+    if (window.db && hosts.length && !D.hidden && Date.now() - at >= (hosts.length > 1 ? 30000 : 300000)) {
+      at = Date.now();
+      Promise.resolve(window.db.rpc("billing_usage_v1")).then(function (r) { use = r && !r.error ? r.data : null; }, function () { use = null; });
+    }
+    var t = text();
+    hosts.forEach(function (h) {
+      var e = h.querySelector(":scope > .afs12-note");
+      if (!t) { if (e) e.remove(); return; }
+      if (!e) { e = D.createElement("div"); e.className = "afs12-note"; e.setAttribute("role", "status"); e.style.cssText = "margin:8px 0;padding:10px 12px;border-radius:8px;border:2px solid #d4a017;background:#fff3cd;color:#111;font-weight:700"; h.insertBefore(e, h.firstChild); }
+      if (e.textContent !== t) e.textContent = t;
+    });
+    var body = D.getElementById("nv-body"), have = D.getElementById("afs12-plan-btn"), more = false;
+    try { more = NV.open && NV.grp === "more"; } catch (e) { }
+    if (!admin() || !more) { if (have) have.remove(); return; }
+    if (!body || have) return;
+    var b = D.createElement("button"); b.type = "button"; b.id = "afs12-plan-btn"; b.className = "settings-btn"; b.textContent = "Plan and payment";
+    b.onclick = function () { location.href = "billing.html"; };
+    body.appendChild(b);
+  }, 1000);
+})();
+</script>
 </body>
 </html>

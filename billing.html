@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plan and payment</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://checkout.razorpay.com; style-src 'unsafe-inline'; connect-src https://jxgkbjrlfszlehdclkkw.supabase.co; frame-src https://api.razorpay.com https://checkout.razorpay.com; img-src data: https:;">
+<style>
+body{font-family:Arial,sans-serif;margin:0;background:#f5f6f8;color:#1b2430}
+main{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:8px 0 12px}h2{font-size:18px}
+.test{background:#fff3cd;border:2px solid #d4a017;padding:10px 12px;border-radius:8px;font-weight:bold;margin-bottom:14px}
+.live{background:#fde2e2;border:2px solid #b42318;padding:10px 12px;border-radius:8px;font-weight:bold;margin-bottom:14px}
+.card{background:#fff;border:1px solid #d5d9e0;border-radius:10px;padding:14px;margin:10px 0}
+.price{font-size:28px;font-weight:bold}.per{font-size:14px;font-weight:normal;color:#4a5568}
+button{font-size:17px;padding:12px 18px;border:0;border-radius:8px;background:#0b5cad;color:#fff;min-height:48px;cursor:pointer;margin-top:8px}
+button:disabled{background:#9aa5b1}
+input{display:block;box-sizing:border-box;width:100%;font-size:17px;padding:10px;margin:4px 0}
+.msg{padding:10px;border-radius:8px;margin:10px 0}.err{background:#fde2e2;color:#7a1212}.okm{background:#e3f4e8;color:#0e5a2a}
+table{width:100%;border-collapse:collapse;font-size:15px}td,th{text-align:left;padding:6px;border-bottom:1px solid #e3e6eb}
+</style></head><body><main>
+<p><a href="./">Back to the app</a></p>
+<h1>Your plan and payment</h1>
+<div id="banner"></div><div id="msg" role="status"></div>
+<div id="signin" class="card">
+ <p>Only the company owner or an administrator with e-mail sign-in can open this page.</p>
+ <label>Your e-mail<input id="email" type="email" autocomplete="email"></label>
+ <button id="send">Send me a sign-in e-mail</button>
+ <label style="display:block;margin-top:12px">Then type the code from the e-mail, or paste the whole link (copy it, do not open it)<input id="code" autocomplete="one-time-code"></label>
+ <button id="check">Sign in</button>
+</div>
+<div id="signed" hidden>
+ <div class="card" id="usage"></div>
+ <h2>Plans</h2><div id="plans">Loading...</div>
+ <h2>Your payments</h2><div id="status">Loading...</div>
+</div>
+</main>
+<script>
+// Filled by the build for each client: project address and PUBLIC key. No secret ever goes here. The sign-in is held in memory only.
+var URL_ = "https://jxgkbjrlfszlehdclkkw.supabase.co", ANON = "sb_publishable_6q4qEVp0qQ2ZBxjL5AdvgA_g0CaEeyJ", FN = "/functions/v1/billing-v1", TOK = "";
+var $ = function (id) { return document.getElementById(id); };
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function say(t, ok) { $("msg").innerHTML = t ? '<div class="msg ' + (ok ? "okm" : "err") + '">' + esc(t) + "</div>" : ""; }
+function inr(n) { return "₹" + Number(n).toLocaleString("en-IN"); }
+async function call(path, body) {
+  try {
+    var h = { "Content-Type": "application/json", apikey: ANON }; if (TOK) h.Authorization = "Bearer " + TOK;
+    var r = await fetch(URL_ + path, { method: "POST", headers: h, body: JSON.stringify(body || {}) });
+    var j = await r.json().catch(function () { return {}; }); return { ok: r.ok, status: r.status, json: j };
+  } catch (e) { return { ok: false, status: 0, json: {} }; }
+}
+$("send").onclick = async function () {
+  var email = $("email").value.trim(); if (!email) return say("Type your e-mail first.");
+  var r = await call("/auth/v1/otp?redirect_to=" + encodeURIComponent(location.origin + location.pathname), { email: email, create_user: false });
+  say(r.ok ? "E-mail sent. Look in your inbox." : r.status === 429 ? "Please wait a minute before asking again." : "Could not send the e-mail. Check the address and try again.", r.ok);
+};
+$("check").onclick = async function () {
+  var s = $("code").value.trim(), body = null;
+  if (/^[\d\s-]{6,14}$/.test(s)) body = { type: "email", email: $("email").value.trim(), token: s.replace(/\D/g, "") };
+  else try { var u = new URL(s.replace(/^<|>$/g, "").replace(/&amp;/g, "&")), t = u.searchParams.get("token_hash") || u.searchParams.get("token");
+    if (u.origin === URL_ && t) body = { type: u.searchParams.get("type") || "magiclink", token_hash: t }; } catch (e) {}
+  if (!body) return say("Type the code, or paste the whole link from the e-mail.");
+  var r = await call("/auth/v1/verify", body); $("code").value = "";
+  if (!r.ok || !r.json.access_token) return say("That did not work. It may be old or already used. Ask for a new e-mail.");
+  TOK = r.json.access_token; say(""); load();
+};
+async function load() {
+  var r = await call("/rest/v1/rpc/billing_plans_v1");
+  if (!r.ok || !r.json.plans) { TOK = ""; return say("Could not load the plans for this sign-in."); }
+  $("signin").hidden = true; $("signed").hidden = false;
+  $("banner").innerHTML = r.json.live ? '<div class="live">LIVE payments are ON. Real money will be taken.</div>' : '<div class="test">TEST MODE. No real money is taken.</div>';
+  var card = function (p) {
+    var l = p.limits || {};
+    return '<div class="card" data-key="' + esc(p.key) + '"><b>' + esc(p.label) + '</b><div class="price">' + inr(p.price_inr) + ' <span class="per">' + (p.period === "year" ? "a year" : "a month") + (p.gst_included ? ", GST included" : ", plus GST") + "</span></div>" +
+      (l.seats ? "<div>" + esc(l.seats) + " staff accounts, " + Number(l.orders_month).toLocaleString("en-IN") + " orders a month</div>" : "") +
+      '<button data-plan="' + esc(p.key) + '">Pay for this plan</button></div>';
+  };
+  var group = function (title, period) { var x = r.json.plans.filter(function (p) { return p.period === period; }); return x.length ? "<h2>" + title + "</h2>" + x.map(card).join("") : ""; };
+  $("plans").innerHTML = group("Monthly", "month") + group("Yearly", "year") || "No plan is available right now.";
+  Array.prototype.forEach.call(document.querySelectorAll("button[data-plan]"), function (b) { b.onclick = function () { pay(b.getAttribute("data-plan"), b); }; });
+  var u = (await call("/rest/v1/rpc/billing_usage_v1")).json;
+  $("usage").textContent = u.seats_used === undefined ? "" : u.plan
+    ? "Your plan: " + u.plan + ". Staff accounts: " + u.seats_used + " of " + u.seats_limit + ". Orders this month: " + u.orders_used + " of " + u.orders_limit + "."
+    : "No plan limit is set. Staff accounts: " + u.seats_used + ". Orders this month: " + u.orders_used + ".";
+  $("usage").hidden = !$("usage").textContent;
+  status();
+}
+async function status() {
+  var r = await call("/rest/v1/rpc/billing_my_status_v1"), p = (r.json && r.json.payments) || [];
+  $("status").innerHTML = p.length ? "<table><tr><th>Plan</th><th>Amount</th><th>Status</th><th>Date</th></tr>" + p.map(function (x) {
+    return "<tr><td>" + esc(x.plan_key) + "</td><td>" + inr(x.amount_inr) + "</td><td>" + (x.status === "paid" ? "Paid" : x.status === "created" ? "Not completed" : "Failed") + (x.mode === "test" ? " (test)" : "") + "</td><td>" + esc((x.paid_at || x.created_at || "").slice(0, 10)) + "</td></tr>"; }).join("") + "</table>" : "No payments yet.";
+}
+function loadCheckout() { return new Promise(function (res, rej) { if (window.Razorpay) return res(); var s = document.createElement("script"); s.src = "https://checkout.razorpay.com/v1/checkout.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
+async function pay(plan, btn) {
+  btn.disabled = true; say("Starting your payment...", true);
+  try {
+    var o = await call(FN, { action: "create_order", plan: plan });
+    if (!o.json.ok) { say(o.json.message || "Online payment is not switched on yet. Nothing was charged."); btn.disabled = false; return; }
+    await loadCheckout();
+    var rz = new window.Razorpay({ key: o.json.key_id, order_id: o.json.order_id, amount: o.json.amount_paise, currency: "INR", name: "Subscription",
+      handler: async function (resp) {
+        var v = await call(FN, { action: "verify", order_id: resp.razorpay_order_id, payment_id: resp.razorpay_payment_id, signature: resp.razorpay_signature });
+        say(v.json.ok ? "Payment received. Thank you." : (v.json.message || "We could not confirm the payment. Tell support."), !!v.json.ok); btn.disabled = false; status(); },
+      modal: { ondismiss: function () { say("Payment cancelled. Nothing was charged."); btn.disabled = false; } } });
+    rz.on("payment.failed", function () { say("The payment did not go through. Nothing was charged. You can try again."); btn.disabled = false; });
+    rz.open();
+  } catch (e) { say("Something went wrong. Nothing was charged. Try again or call support."); btn.disabled = false; }
+}
+(function () {
+  var t = new URLSearchParams(location.hash.slice(1)).get("access_token");
+  if (t) { TOK = t; history.replaceState(null, "", location.pathname); load(); }
+})();
+</script></body></html>
